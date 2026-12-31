@@ -6,13 +6,14 @@
  */
 import { planShot, type Level, type Shot } from "./ai";
 import { PHYS, World, rackFor, type Ball } from "./physics";
-import { BLACK, HAIR, JEANS, SKIN, TAN, WHITE, between, darts, shooting, sit, stand, stride, type Lamp, type Outfit, type Person, type Pose, type Vec, blinking } from "./people";
-import { judge, newState, tidy, type Hand, type Kind } from "./rules";
-import { LANES, ORDER_SEATS as BAR_SEATS, PUBS, PUB_SEATS, SIDE_TABLES, type Spot } from "./rooms";
+import { BLACK, HAIR, JEANS, SKIN, TAN, WHITE, between, darts, shooting, sit, stand, stride, type Lamp, type Outfit, type Person, type Pose, type Vec, blinking, expression, feeling, gaze, react } from "./people";
+import { judge, legalTargets, newState, tidy, type Hand, type Kind } from "./rules";
+import { BOARD, LANES, ORDER_SEATS as BAR_SEATS, PUBS, PUB_SEATS, SIDE_TABLES, type Spot } from "./rooms";
 import type { TableStyle } from "./tables";
 
-const { W, H, R, DT } = PHYS, MID = { x: W / 2, y: H / 2 };
-type Task = Generator<void, void, void>;
+const { W, H, R, DT } = PHYS;
+export const MID = { x: W / 2, y: H / 2 };
+export type Task = Generator<void, void, void>;
 const between2 = (a: number, b: number) => a + (b - a) * Math.random();
 const pick = <T>(of: readonly T[]): T => of[Math.floor(Math.random() * of.length)];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -59,6 +60,14 @@ export function route(a: Spot, b: Spot): Spot[] {
   return out;
 }
 
+/** The same where only the player's own table is in the way. */
+export function around(a: Spot, b: Spot): Spot[] {
+  const free = (p: Spot, q: Spot) => { for (let i = 0; i <= 40; i++) if (inside({ x: p.x + (q.x - p.x) * i / 40, y: p.y + (q.y - p.y) * i / 40 }, MID.x, MID.y, 1.75, 1.2)) return false; return true; };
+  if (free(a, b)) return [b]; const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ({ x: MID.x + 2.0 * x, y: MID.y + 1.45 * y }));
+  const ways = c.flatMap((p, i) => [[p, b], [p, c[(i + 1) % 4], b], [p, c[(i + 3) % 4], b], [p, c[(i + 1) % 4], c[(i + 2) % 4], b]]).filter((w) => [a, ...w].every((p, i, all) => !i || free(all[i - 1], p)));
+  const long = (w: Spot[]) => [a, ...w].reduce((s, p, i, all) => s + (i ? gap(all[i - 1], p) : 0), 0); return ways.sort((p, q) => long(p) - long(q))[0] ?? [b];
+}
+
 /* A game of pool at another table ------------------------------------ */
 export class Game {
   world = new World(); state = newState(); players: Npc[] = []; games = 0;
@@ -95,7 +104,8 @@ export class Game {
     this.world.strike(s.angle, s.speed, s.side, s.top); this.phase = "run"; this.playing = null; this.since = 0; this.acc = 0;
   }
   private settle() {
-    const r = judge(this.state, this.world.log, this.before, null); this.since = 0;
+    const r = judge(this.state, this.world.log, this.before, null), turn = this.state.turn; this.since = 0;
+    this.players.forEach((n, i) => { n.mood = feeling(i === turn % this.players.length, r, r.winner === null ? null : i === r.winner % this.players.length); n.moodAt = n.room.time; });
     if (r.winner !== null && r.winner !== undefined) { this.games++; this.rack(r.winner); return; }
     this.hand = tidy(this.world, r); this.state = r.state; this.phase = "wait";
     if (r.rerack) this.rack(r.state.turn);
@@ -106,7 +116,7 @@ export class Game {
 /* Someone ------------------------------------------------------------ */
 type Want = "darts" | "drink" | "bar" | "pub" | "pool" | "music" | "talk";
 export class Npc {
-  dir = 0; doing = "idle"; dart: Vec | null = null; glass = 0; pose: Pose; history: string[] = [];
+  mood = 0; moodAt = -9; dir = 0; doing = "idle"; dart: Vec | null = null; glass = 0; pose: Pose; history: string[] = [];
   private task: Task; private from: Pose | null = null; private key = ""; private mixed = 1; private took = 0.5; private step = 0; private pace = 0; private lights: Lamp[] = [];
   constructor(readonly room: Room, public x: number, public y: number, readonly outfit: Outfit, readonly seed: number, life?: (n: Npc) => Task) {
     this.dir = toward(this, MID); this.pose = stand(x, y, this.dir, 0, seed); this.task = life ? life(this) : this.live();
@@ -118,38 +128,38 @@ export class Npc {
   /** Take up a pose. A new key means a new thing to do, and the body moves into it over `took` seconds. */
   be(key: string, pose: Pose, took = 0.5) {
     if (key !== this.key) { this.from = this.room.hurry ? null : this.pose; this.key = key; this.mixed = 0; this.took = took; }
-    this.pose = this.from && this.mixed < 1 ? between(this.from, pose, ease(this.mixed)) : pose;
+    this.pose = this.from && this.mixed < 1 ? between(this.from, pose, Math.max(1e-6, ease(this.mixed))) : pose;       // what they hold changes at once
   }
   person(): Person {
-    const p = this.pose, all = this.room.lamps.map((l) => ({ l, w: l[3] / (0.3 + (l[0] - p.x) ** 2 + (l[1] - p.y) ** 2) })).sort((a, b) => b.w - a.w);
+    const ago = this.room.time - this.moodAt, p = react(this.pose, this.mood, ago), all = this.room.lamps.map((l) => ({ l, w: l[3] / (0.3 + (l[0] - p.x) ** 2 + (l[1] - p.y) ** 2) })).sort((a, b) => b.w - a.w);
     [0, 1].forEach((i) => { const to = all[Math.min(i, all.length - 1)].l, k = this.lights[i] ?? to; this.lights[i] = this.room.hurry ? to : k.map((v, j) => v + (to[j] - v) * 0.08) as Lamp; });
-    return { pose: p, outfit: this.outfit, light: this.lights[0], light2: this.lights[1], dart: this.dart, seed: this.seed, blink: blinking(this.room.time, this.seed) };
+    return { pose: p, outfit: this.outfit, light: this.lights[0], light2: this.lights[1], seed: this.seed, blink: blinking(this.room.time, this.seed), face: expression(p, this.room.time, this.seed, this.mood, ago) };
   }
   private get holding() { return this.glass > 0 ? "glass" as const : "none" as const; }
 
   /** Walk there; the hands carry whatever `hold` says. */
-  *walk(to: Spot, hold: Pose["hold"] = this.holding, speed = 1.15): Task {
+  *walk(to: Spot, hold: Pose["hold"] = this.holding, speed = 1.15, until?: () => boolean): Task {
     if (this.room.hurry) { this.x = to.x; this.y = to.y; return; }
-    const path = route(this, to);
-    for (let i = 0; i < path.length; ) {
+    const path = this.room.place === "blue" ? route(this, to) : around(this, to);
+    for (let i = 0; i < path.length && !until?.(); ) {
       const dt = this.room.dt, goal = path[i], far = gap(this, goal), last = i === path.length - 1;
       if (far < (last ? 0.03 : 0.12)) { i++; continue; }
       let way = toward(this, goal), slow = 1;
-      for (const o of this.room.npcs) if (o !== this) {                   // step round people, and let them by
+      for (const o of this.room.all) if (o !== this) {                   // step round people, and let them by
         const d = gap(this, o), side = wrap(toward(this, o) - way); if (d < 0.75 && Math.abs(side) < 1.1) { way += (side > 0 ? -1 : 1) * 0.9 * (1 - d / 0.75); slow = Math.min(slow, Math.max(0.35, d / 0.75)); }
       }
       const want = speed * slow * (last ? Math.min(1, far / 0.35 + 0.15) : 1);
       this.pace += (want - this.pace) * (1 - Math.exp(-dt * 6)); const go = Math.min(far, this.pace * dt);
       const next = { x: this.x + Math.cos(way) * go, y: this.y + Math.sin(way) * go };
       if (inTable(next) && !inTable(this)) { if (!inTable({ x: next.x, y: this.y })) this.x = next.x; else if (!inTable({ x: this.x, y: next.y })) this.y = next.y; }      // along the edge
-      else if (far > 0.5 && blocked(next) && !blocked(this)) { this.x += (goal.x - this.x) / far * go; this.y += (goal.y - this.y) / far * go; } else Object.assign(this, next);
+      else if (this.room.place === "blue" && far > 0.5 && blocked(next) && !blocked(this)) { this.x += (goal.x - this.x) / far * go; this.y += (goal.y - this.y) / far * go; } else Object.assign(this, next);
       this.turn(way, 7); this.step += go * 4.2;
       const p = stand(this.x, this.y, this.dir, this.room.time, this.seed, { hold }); stride(p, this.step, Math.min(1, this.pace / 0.8)); this.be("walk", p, 0.3);
       yield;
     }
     this.pace = 0;
   }
-  private turn(to: number, rate: number) { this.dir += wrap(to - this.dir) * (this.room.hurry ? 1 : 1 - Math.exp(-this.room.dt * rate)); }
+  turn(to: number, rate: number) { this.dir += wrap(to - this.dir) * (this.room.hurry ? 1 : 1 - Math.exp(-this.room.dt * rate)); }
   /** Stand about for a while, facing something. */
   *linger(seconds: number, face: Spot | (() => Spot), e: { talk?: boolean; hold?: Pose["hold"]; key?: string; until?: () => boolean } = {}): Task {
     for (const end = this.room.time + seconds; this.room.time < end && !e.until?.(); ) {
@@ -214,15 +224,21 @@ export class Npc {
 
   private *playDarts(): Task {
     const n = this.room.lanes.findIndex((l) => l.length < 2); if (n < 0) return;
-    const lane = this.room.lanes[n], y = LANES[n], board: Vec = [5.9, y, 0.93], line = { x: 3.55, y: y - 0.07 }; this.glass = 0; lane.push(this);
+    const lane = this.room.lanes[n], y = LANES[n], stuck = this.room.stuck[n], board: Vec = [BOARD, y, 0.93], line = { x: 3.55, y: y - 0.07 }; this.glass = 0; lane.push(this);
     const rounds = Math.round(between2(2, 4)); let played = 0;
     while (played < rounds) {
       const aside = { x: 3.62, y: y + (n ? 0.72 : -0.78) };
       if (lane[0] !== this) { if (gap(this, aside) > 0.1) yield* this.walk(aside); else yield* this.linger(0.4, { x: 4.6, y }, { key: "watch" }); continue; }
       yield* this.walk(line); while (!this.room.hurry && Math.abs(wrap(this.dir)) > 0.05) { this.turn(0, 7); this.be("stand", stand(this.x, this.y, this.dir, this.room.time, this.seed)); yield; }
-      for (const t0 = this.room.time; this.room.time - t0 < 6.1; ) { const d = darts(this.x, this.y, 0, this.room.time - t0, board); this.be("darts", d.pose, 0.4); this.dart = this.room.hurry ? null : d.dart; yield; }
+      const aims: [number, number][] = [];
+      for (let tries = 0; aims.length < 3; tries++) { const a = Math.random() * 7, r = 0.19 * Math.sqrt(Math.random()), at: [number, number] = [r * Math.cos(a), r * Math.sin(a)]; if (tries > 50 || aims.every((q) => Math.hypot(q[0] - at[0], q[1] - at[1]) > 0.035)) aims.push(at); }
+      const spot = (i: number): Vec => [BOARD, y + aims[i][0], 0.93 + aims[i][1]];
+      for (const t0 = this.room.time; this.room.time - t0 < 6.1; ) { const d = darts(this.x, this.y, 0, this.room.time - t0, board, aims); while (stuck.length < d.landed) stuck.push(spot(stuck.length)); this.be("darts", d.pose, 0.4); this.dart = this.room.hurry ? null : d.dart; yield; }
       yield* this.walk({ x: 5.42, y });                                    // fetch them
-      for (const end = this.room.time + 1.6; this.room.time < end; ) { this.turn(0, 7); const p = stand(this.x, this.y, this.dir, this.room.time, this.seed); p.hands[1] = [5.80, y + 0.05 * Math.sin(this.room.time * 5), 0.90]; this.be("fetch", p); yield; }
+      for (const start = this.room.time; this.room.time < start + 2.1; ) {  // one at a time, the last thrown first
+        const k = (this.room.time - start) / 0.7, i = Math.max(0, 2 - Math.floor(k)); if (k % 1 > 0.6) stuck.length = Math.min(stuck.length, i); this.turn(0, 7); const p = stand(this.x, this.y, this.dir, this.room.time, this.seed); { const q = spot(i); p.hands[1] = [q[0] - 0.13 - 0.10 * Math.max(0, k % 1 - 0.6) / 0.4, q[1], q[2]]; } this.be("fetch", p); yield;
+      }
+      stuck.length = 0;
       played++; lane.push(lane.shift()!); if (lane.length < 2) yield* this.walk(aside);
     }
     lane.splice(lane.indexOf(this), 1);
@@ -247,18 +263,19 @@ export class Npc {
   /** Walk to the shot, get down, feather the cue a few times, and play it. */
   private *shoot(g: Game): Task {
     g.playing = this; const s = g.shot!, ball: Vec = [g.cue.x, g.cue.y + g.y, 0], up = 0.075;
-    const lie = (drawn: number) => { const b: Vec = [-Math.cos(s.angle), -Math.sin(s.angle), up], tip: Vec = [ball[0] + b[0] * (0.036 + drawn), ball[1] + b[1] * (0.036 + drawn), R + up * drawn]; return shooting(ball, s.angle, tip, [tip[0] + b[0] * 1.42, tip[1] + b[1] * 1.42, tip[2] + b[2] * 1.42], g.mid); };
+    const lie = (drawn: number) => { const b: Vec = [-Math.cos(s.angle), -Math.sin(s.angle), up], tip: Vec = [ball[0] + b[0] * (0.036 + drawn), ball[1] + b[1] * (0.036 + drawn), R + up * drawn]; return shooting(ball, s.angle, tip, [tip[0] + b[0] * PHYS.CUE, tip[1] + b[1] * PHYS.CUE, tip[2] + b[2] * PHYS.CUE], g.mid); };
+    const mark = g.world.aimedAt(s.angle, legalTargets(g.state, g.world.balls.filter((b) => b.on).map((b) => b.id))), eye = (p: Pose) => (mark ? gaze(p, [mark.x, mark.y + g.y, R]) : p);
     const over = lie(0), spot = { x: over.x, y: over.y };
     while (Math.abs(spot.x - g.mid[0]) < 1.30 && Math.abs(spot.y - g.mid[1]) < 0.74) { spot.x -= Math.cos(s.angle) * 0.02; spot.y -= Math.sin(s.angle) * 0.02; }      // stands clear of the rail before leaning over it
     yield* this.walk(spot, "cue", 1.25);
-    while (!this.room.hurry && Math.abs(wrap(s.angle - this.dir)) > 0.06) { this.turn(s.angle, 7); this.be("wait", stand(this.x, this.y, this.dir, this.room.time, this.seed, { hold: "cue" })); yield; }
+    while (!this.room.hurry && Math.abs(wrap(s.angle - this.dir)) > 0.06) { this.turn(s.angle, 7); this.be("wait", eye(stand(this.x, this.y, this.dir, this.room.time, this.seed, { hold: "cue" }))); yield; }
     g.phase = "aim"; const aim = between2(2.6, 4.6), t0 = this.room.time, power = 0.07 + 0.16 * Math.min(1, s.speed / 6);
     for (let hit = false; ; ) {
       const t = this.room.time - t0; let drawn = 0.045 * (1 - Math.cos(Math.max(0, t - 0.9) * 4.2)) / 2 * Number(t < aim - 0.7);
       if (t >= aim - 0.7) drawn = power * ease((t - aim + 0.7) / 0.55);
       if (t >= aim) drawn = Math.max(-0.10, power - (t - aim) * Math.max(2.5, s.speed));
       if (!hit && (drawn <= 0 && t > aim)) { hit = true; g.strike(); }
-      this.be("shoot", lie(drawn), 0.9); if (t > aim + 0.9) break;
+      this.be("shoot", eye(lie(drawn)), 0.9); if (t > aim + 0.9) break;
       yield;
     }
     while ((g.phase as string) === "run" && !this.room.hurry) yield* this.linger(0.2, () => ({ x: g.cue.x, y: g.cue.y + g.y }), { hold: "cue", key: "wait" });
@@ -268,23 +285,23 @@ export class Npc {
 /* The room ----------------------------------------------------------- */
 const wear = (top: Outfit["top"], shirt: Vec, inner: Vec, legs: Vec, skin: number, hair: number, style: Outfit["style"], more: Partial<Outfit> = {}): Outfit => ({ top, shirt, inner, legs, skin: SKIN[skin], hair: HAIR[hair], style, ...more });
 const REGULARS: Outfit[] = [
-  wear("tee", [0.022, 0.085, 0.14], BLACK, JEANS, 1, 0, "cropped", { beard: 0.8, girth: 1.05 }),
-  wear("jacket", [0.10, 0.052, 0.022], [0.42, 0.40, 0.36], JEANS, 0, 1, "short", { beard: 0.3 }),
-  wear("shirt", [0.30, 0.055, 0.050], BLACK, BLACK, 3, 2, "long", { fem: true, tall: 0.94, girth: 0.93 }),
-  wear("tee", [0.045, 0.048, 0.052], BLACK, TAN, 2, 0, "cropped", { beard: 0.5, tall: 1.03, girth: 1.1 }),
-  wear("jacket", [0.018, 0.022, 0.032], [0.30, 0.05, 0.05], BLACK, 4, 0, "curly", { fem: true, tall: 0.95 }),
-  wear("shirt", [0.11, 0.15, 0.20], WHITE, TAN, 0, 3, "short", { glasses: true, girth: 1.18, tall: 0.98 }),
-  wear("tee", [0.38, 0.35, 0.29], BLACK, JEANS, 1, 0, "short", { tall: 1.01, girth: 0.96 }),
-  wear("shirt", [0.034, 0.075, 0.045], BLACK, JEANS, 3, 4, "short", { beard: 0.95, girth: 1.12 }),
-  wear("tee", [0.12, 0.030, 0.085], BLACK, BLACK, 0, 1, "bun", { fem: true, tall: 0.93, girth: 0.92 }),
-  wear("jacket", [0.034, 0.050, 0.085], [0.10, 0.10, 0.11], JEANS, 2, 0, "bald", { beard: 0.6, girth: 1.08 }),
-  wear("shirt", WHITE, BLACK, JEANS, 4, 0, "long", { fem: true, tall: 0.96, glasses: true }),
+  wear("tee", [0.022, 0.085, 0.14], BLACK, JEANS, 1, 0, "cropped", { beard: 0.8, girth: 1.05, body: "denim" }),
+  wear("jacket", [0.10, 0.052, 0.022], [0.42, 0.40, 0.36], JEANS, 0, 1, "short", { beard: 0.3, body: "gilet" }),
+  wear("shirt", [0.30, 0.055, 0.050], BLACK, BLACK, 3, 2, "long", { fem: true, tall: 0.94, girth: 0.93, body: "tee" }),
+  wear("tee", [0.045, 0.048, 0.052], BLACK, TAN, 2, 0, "cropped", { beard: 0.5, tall: 1.03, girth: 1.1, body: "hoodie" }),
+  wear("jacket", [0.018, 0.022, 0.032], [0.30, 0.05, 0.05], BLACK, 4, 0, "curly", { fem: true, tall: 0.95, body: "suit" }),
+  wear("shirt", [0.11, 0.15, 0.20], WHITE, TAN, 0, 3, "short", { glasses: true, girth: 1.18, tall: 0.98, body: "gilet", tint: [0.55,0.72,0.95] }),
+  wear("tee", [0.38, 0.35, 0.29], BLACK, JEANS, 1, 0, "short", { tall: 1.01, girth: 0.96, body: "denim", tint: [1,0.72,0.5] }),
+  wear("shirt", [0.034, 0.075, 0.045], BLACK, JEANS, 3, 4, "short", { beard: 0.95, girth: 1.12, body: "hoodie", tint: [1.6,0.75,0.6] }),
+  wear("tee", [0.12, 0.030, 0.085], BLACK, BLACK, 0, 1, "bun", { fem: true, tall: 0.93, girth: 0.92, body: "cardigan" }),
+  wear("jacket", [0.034, 0.050, 0.085], [0.10, 0.10, 0.11], JEANS, 2, 0, "bald", { beard: 0.6, girth: 1.08, body: "denim", tint: [0.42,0.45,0.5] }),
+  wear("shirt", WHITE, BLACK, JEANS, 4, 0, "long", { fem: true, tall: 0.96, glasses: true, body: "cardigan", tint: [0.75,1.2,1.5] }),
 ];
 export class Room {
   npcs: Npc[] = []; games: Game[] = []; time = Math.random() * 100; dt = 0;
   /** True while catching up with the evening so far: walks take no time. */
   hurry = false;
-  lanes: Npc[][] = [[], []]; taken = new Map<string, Npc>(); orders: { who: Npc; y: number }[] = []; lamps: Lamp[] = [];
+  lanes: Npc[][] = [[], []]; stuck: Vec[][] = [[], []]; taken = new Map<string, Npc>(); orders: { who: Npc; y: number }[] = []; lamps: Lamp[] = [];
   constructor(readonly place: TableStyle) {
     if (place === "green") this.arena(); else if (place === "ice") this.lake(); else this.bar();
     this.hurry = true; for (let i = 0; i < 260; i++) this.update(0.1); this.hurry = false; for (let i = 0; i < 12; i++) this.update(0.1);
@@ -294,6 +311,11 @@ export class Room {
     for (const g of this.games) g.update(dt);
     for (const n of this.npcs) n.update();
   }
+  /** Every dart in the air or in a board, by its point. */
+  darts(): Vec[] { return [...this.stuck.flat(), ...this.npcs.flatMap((n) => (n.dart ? [n.dart] : []))]; }
+  /** The opponent, when away from the table. */
+  guest: Npc | null = null;
+  get all(): Npc[] { return this.guest ? [...this.npcs, this.guest] : this.npcs; }
   people(): Person[] { return this.npcs.map((n) => n.person()); }
 
   private bar() {
@@ -301,7 +323,7 @@ export class Room {
     this.games = [new Game(SIDE_TABLES[0], "nine", "medium"), new Game(SIDE_TABLES[1], "eight", "medium")];
     REGULARS.forEach((o, i) => this.npcs.push(new Npc(this, 3.5, -3 + i * 0.1, o, i + 1)));
     const room = this;
-    this.npcs.push(new Npc(this, -2.92, 0.5, wear("vest", WHITE, BLACK, BLACK, 0, 0, "short", { beard: 0.6 }), 40, function* (n): Task {       // behind the bar
+    this.npcs.push(new Npc(this, -2.92, 0.5, wear("vest", WHITE, BLACK, BLACK, 0, 0, "short", { beard: 0.6, body: "vest" }), 40, function* (n): Task {       // behind the bar
       n.doing = "serving";
       for (let y = 0.5; ; ) {
         const o = room.orders[0]; if (o) y = Math.max(-2.7, Math.min(3.5, o.y)); else if (Math.random() < room.dt / 9) y = between2(-1.8, 2.8);
@@ -336,14 +358,14 @@ export class Room {
   }
   private arena() {
     this.lamps = [[MID.x, MID.y, 1.5, 2.2], [MID.x, MID.y - 4, 4, 4]];
-    this.wander([{ x: -1.55, y: 2.55 }, { x: -1.7, y: -1.45 }, { x: 0.4, y: 2.85 }], wear("vest", WHITE, BLACK, BLACK, 3, 3, "short"), 1, MID, true);                 // the referee
-    this.wander([{ x: 4.2, y: -1.55 }, { x: 4.35, y: 0.3 }, { x: 2.6, y: -1.95 }], wear("jacket", [0.022, 0.024, 0.032], BLACK, BLACK, 2, 0, "cropped", { beard: 0.5 }), 6, MID, false);
-    this.wander([{ x: 4.35, y: 2.9 }, { x: 2.9, y: 3.05 }], wear("jacket", [0.05, 0.055, 0.08], WHITE, BLACK, 1, 1, "bun", { fem: true, tall: 0.96 }), 9, MID, true);
+    this.wander([{ x: -1.55, y: 2.55 }, { x: -1.7, y: -1.45 }, { x: 0.4, y: 2.85 }], wear("vest", WHITE, BLACK, BLACK, 3, 3, "short", { body: "suit" }), 1, MID, true);                 // the referee
+    this.wander([{ x: 4.2, y: -1.55 }, { x: 4.35, y: 0.3 }, { x: 2.6, y: -1.95 }], wear("jacket", [0.022, 0.024, 0.032], BLACK, BLACK, 2, 0, "cropped", { beard: 0.5, body: "denim", tint: [0.4, 0.42, 0.5] }), 6, MID, false);
+    this.wander([{ x: 4.35, y: 2.9 }, { x: 2.9, y: 3.05 }], wear("jacket", [0.05, 0.055, 0.08], WHITE, BLACK, 1, 1, "bun", { fem: true, tall: 0.96, body: "cardigan" }), 9, MID, true);
   }
   private lake() {
     const room = this, coats: Vec[] = [[0.42, 0.03, 0.03], [0.03, 0.12, 0.40], [0.45, 0.26, 0.03], [0.05, 0.22, 0.12], [0.30, 0.30, 0.32]];
     this.lamps = [[MID.x, MID.y, 1.5, 0]];
-    coats.forEach((c, i) => this.npcs.push(new Npc(this, MID.x + 12 + 3 * i, MID.y, wear("jacket", c, BLACK, JEANS, (i * 2 + 1) % 5, i, i === 1 || i === 4 ? "long" : "short", { hat: i !== 1, fem: i === 1 || i === 4, tall: i === 2 ? 0.8 : 1 }), i + 1, function* (n): Task {
+    coats.forEach((c, i) => this.npcs.push(new Npc(this, MID.x + 12 + 3 * i, MID.y, wear("jacket", c, BLACK, JEANS, (i * 2 + 1) % 5, i, i === 1 || i === 4 ? "long" : "short", { hat: i !== 1, fem: i === 1 || i === 4, tall: i === 2 ? 0.8 : 1, body: ["hoodie", "cardigan", "denim", "gilet", "suit"][i], tint: c.map((v) => 0.45 + 2.2 * v) as Vec }), i + 1, function* (n): Task {
       let r = 13 + 4 * i, a = i * 1.7, way = i % 2 ? -1 : 1, v = 3, want = 3, spin = 0;
       for (let next = room.time + between2(3, 9), mood = "skate"; ; ) {
         if (room.time > next) { mood = pick(["skate", "skate", "sprint", "spin", "rest", "turn"]); next = room.time + (mood === "spin" ? 3 : between2(5, 12)); if (mood === "turn" && v < 3.6) way = -way; want = mood === "sprint" ? 5 : mood === "rest" || mood === "spin" ? 0 : 3.2; n.doing = mood; }

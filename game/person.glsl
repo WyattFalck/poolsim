@@ -1,6 +1,6 @@
 // A person, from the skeleton that game/people.ts works out: muscles, clothes with folds and seams, hands with fingers, and a face.
 // 0 hips (w girth), 1 chest (w woman), 2 neck (w beard), 3 head (w glasses), then left and right: 4-5 shoulders, 6-7 elbows, 8-9 hands, 10-11 hips, 12-13 knees,
-// 14-15 ankles, 16 face (w hair style), 17 top (w kind), 18 trousers (w hat), 19 skin, 20 hair, 21 inner, 22-23 cue (22 w what is held), 24 light, 25 flying dart,
+// 14-15 ankles, 16 face (w hair style), 17 top (w kind), 18 trousers (w hat), 19 skin, 20 hair, 21 inner, 22-23 cue (22 w what is held), 24 light,
 // 26 second light, 27 across the shoulders, 28 (left hand laid flat, seed, eyes shut), 29-30 what the right and left hand are closed round: its direction,
 // thumb end first (w half its thickness, 0 for nothing). For a glass or dart 22 is the place it is held and 23 its direction.
 uniform sampler2D folk;
@@ -126,10 +126,9 @@ float person(vec3 p) {
   } else best = min(best, far - 0.20);
   // whatever they hold
   int held = int(J[22].w + 0.5);
-  if (held == 1) { d = limb(p, J[22].xyz, J[23].xyz, 0.0062, 0.0150); if (d < best) { best = d; part = WOOD_; } }
+  if (held == 1) { d = limb(p, J[22].xyz, J[23].xyz, 0.0068, 0.0150); if (d < best) { best = d; part = WOOD_; } }
   if (held == 2) { vec3 h = p - J[22].xyz; float z = dot(h, J[23].xyz); vec2 w = vec2(length(h - J[23].xyz * z) - 0.031 - 0.02 * z, abs(z - 0.02) - 0.075); d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); if (d < best) { best = d; part = BEER_; } }
   if (held == 3) { d = limb(p, J[22].xyz - J[23].xyz * 0.10, J[22].xyz + J[23].xyz * 0.05, 0.003, 0.007); if (d < best) { best = d; part = METAL_; } }
-  if (J[25].w > 0.5) { d = limb(p, J[25].xyz, J[25].xyz - vec3(0.14, 0.0, 0.0), 0.004, 0.011); if (d < best) { best = d; part = METAL_; } }
   return best;
 }
 struct Look { vec3 color; float shine, rough, soft; };          // soft: how far light seeps round edges, as it does in skin
@@ -171,7 +170,7 @@ Look attire(vec3 p, int m, float px) {
   if (m == LEGS_) { vec3 t = J[18].rgb; float denim = step(t.r * 1.5, t.b), worn = denim * 0.75 * (exp(-dot(p - J[12].xyz, p - J[12].xyz) / 0.02) + exp(-dot(p - J[13].xyz, p - J[13].xyz) / 0.02)); t *= (0.85 + 0.3 * blot) * (1.0 + worn) * (1.0 + 0.35 * near * (noise3(p * vec3(800.0, 800.0, 300.0)) - 0.5)); vec3 out_ = normalize(J[11].xyz - J[10].xyz); o.color = t; o.shine = 0.01; o.rough = 0.8; return o; }
   if (m == SHOE_) { float s = hash1(J[28].y * 1.7); o.color = s < 0.4 ? vec3(0.018, 0.013, 0.010) : s < 0.7 ? vec3(0.085, 0.040, 0.018) : vec3(0.32, 0.31, 0.29); o.color *= 0.85 + 0.3 * blot; o.shine = 0.05; o.rough = 0.35; return o; }
   if (m == HAT_) { vec3 q = faceward(p); o.color = mix(J[17].rgb, vec3(0.30), 0.2) * (0.7 + 0.3 * sin(atan(q.x, q.y) * 60.0)); o.shine = 0.0; return o; }
-  if (m == WOOD_) { float h = dot(p - J[22].xyz, J[23].xyz - J[22].xyz) / 2.02; o.color = h < 0.008 ? vec3(0.1, 0.25, 0.4) : h < 0.024 ? vec3(0.7, 0.68, 0.6) : h < 0.55 ? vec3(0.52, 0.34, 0.16) : h < 0.57 ? vec3(0.5, 0.35, 0.1) : vec3(0.09, 0.022, 0.012); o.shine = 0.06; o.rough = 0.15; return o; }
+  if (m == WOOD_) { float h = dot(p - J[22].xyz, J[23].xyz - J[22].xyz) / 2.16; o.color = h < 0.008 ? vec3(0.1, 0.25, 0.4) : h < 0.024 ? vec3(0.7, 0.68, 0.6) : h < 0.55 ? vec3(0.52, 0.34, 0.16) : h < 0.57 ? vec3(0.5, 0.35, 0.1) : vec3(0.09, 0.022, 0.012); o.shine = 0.06; o.rough = 0.15; return o; }
   if (m == BEER_) {
     // The beer stays level while the glass tips, up to the lowest point of the rim.
     vec3 u = J[23].xyz; float over = J[22].z + u.z * 0.095 - 0.034 * sqrt(max(0.0, 1.0 - u.z * u.z)), top = min(over, J[22].z + 0.086) - p.z;

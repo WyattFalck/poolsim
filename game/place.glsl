@@ -23,6 +23,8 @@ const float W = 2.24, H = 1.12, D = 0.05, R = 0.028575, PI = 3.14159265, FLOOR =
 const vec2 MID = vec2(1.12, 0.56);
 const vec3 SUN = vec3(0.5505, 0.7865, 0.2800);
 #include kinds
+#include wear
+uniform float dim, key;             // how bright the room is, and the pool tables
 float px;
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -91,7 +93,7 @@ vec3 bumpy(vec3 n, vec2 u, float f, float k) { return normalize(n + k / (1.0 + p
 
 void main() {
   vec3 p = at, n = normalize(normal), v = eye - p; float far = length(v); v /= far; px = fine * far; int m = kind.x, id = kind.y;
-  if (m == SKY) { color = vec4(sky(-v), 9000.0); return; }
+  if (m == SKY) { color = vec4(sky(-v) * dim, 9000.0); return; }
   if (dot(n, v) < 0.0 && m != ROCK && m != ICE && m != PINE) n = -n;
   vec3 c = vec3(0.3), emit = vec3(0), l = light; float shine = 0.0, rough = 0.4, metal = 0.0;       // shine: how much is mirrored head on
   float cell = id == 1 && (m <= CUP || m == BASE) ? -3.3 : id == 2 && (m <= CUP || m == BASE) ? 3.4 : 0.0; vec3 t = p - vec3(0.0, cell, 0.0);
@@ -122,7 +124,7 @@ void main() {
   if (m == PLANKS) {
     float b = floor(p.y / 0.13), e = floor((p.x + hash(b) * 1.7) / 1.7), k = b * 17.0 + e; c = grain * (0.65 + 0.6 * hash(k + 3.0));
     float gap = min(abs(fract(p.y / 0.13 + 0.5) - 0.5) * 0.13, abs(fract((p.x + hash(b) * 1.7) / 1.7 + 0.5) - 0.5) * 1.7); c *= 0.2 + 0.8 * smoothstep(0.0005, 0.0025 + px, gap);
-    shine = 0.05; rough = 0.20 + 0.25 * fbm(p.xy * 6.0); n = bumpy(n, p.xy, 24.0, 0.018);
+    shine = 0.05; rough = 0.20 + 0.25 * fbm(p.xy * 6.0); n = bumpy(n, p.xy, 24.0, 0.007);
   } if (m == WALL) {
     vec2 u = abs(n.x) > 0.5 ? p.yz : p.xz; vec2 raw = u; float row = floor(u.y / 0.075); u.x += 0.115 * mod(row, 2.0); vec2 k = vec2(floor(u.x / 0.23), row), f = abs(fract(vec2(u.x / 0.23, u.y / 0.075)) - 0.5) * vec2(0.23, 0.075);
     float edge = min(0.115 - f.x, 0.0375 - f.y), mortar = smoothstep(0.004 - px, 0.008 + px, edge);
@@ -160,8 +162,17 @@ void main() {
   } if (m == EXIT) {
     vec2 q = vec2(p.y + 3.35, p.z - 1.56); c = vec3(0); float a0 = q.x / 0.078 + 2.0, k = floor(a0); vec2 e = vec2((fract(a0) - 0.5) * 0.078, q.y); float w = 0.007; vec2 a = abs(e); bool on = false;
     if (a.y < 0.045 && a.x < 0.026) { if (k == 3.0) on = a.x < w || e.y > 0.045 - 2.0 * w; else if (k == 2.0) on = a.x < w; else if (k == 1.0) on = abs(a.x - a.y * 0.58) < w; else if (k == 0.0) on = e.x < -0.026 + 2.0 * w || a.y > 0.045 - 2.0 * w || a.y < w; } emit = on ? vec3(0.8, 1.0, 0.85) * 1.6 : vec3(0.0, 0.36, 0.12);
-  } if (m == SHADE) { c = id == 1 ? vec3(0.8, 0.74, 0.6) : vec3(0.008, 0.070, 0.036); if (id == 1) emit = vec3(0.9, 0.7, 0.45) * 0.8; shine = id == 1 ? 0.0 : 0.06; rough = 0.12; }
-  if (m == LAMP) emit = n.z < 0.0 ? vec3(1.0, 0.82, 0.58) * 5.0 : vec3(0.3, 0.24, 0.15);
+  } if (m == SHADE && id == 2) {                                        // stained glass: pool balls on blue between bands of ruby, amber and green, held in lead
+    vec2 o = p.xy - vec2(p.x < W * 0.34 ? W * 0.18 : p.x < W * 0.66 ? W * 0.5 : W * 0.82, H * 0.5 + (p.y < -1.4 ? -3.3 : p.y > 2.5 ? 3.4 : 0.0)); float a = atan(o.y, o.x) / (2.0 * PI) + 0.5, h = p.z - 0.98, r = max(length(o), 0.03), lead = 1.0, w = 0.0019 + px * 0.4; vec3 tint;
+    vec3 ruby = vec3(0.78, 0.015, 0.010), amber = vec3(1.0, 0.40, 0.035), green = vec3(0.015, 0.36, 0.07), cobalt = vec3(0.012, 0.055, 0.50), cream = vec3(1.0, 0.72, 0.36);
+    if (h < 0.035) { float k = a * 24.0; tint = mod(floor(k), 2.0) < 0.5 ? ruby : amber; lead = min(abs(fract(k + 0.5) - 0.5) / 24.0 * 2.0 * PI * r, min(h, 0.035 - h)); float d = abs(fract(k) - 0.5) * 2.0 * PI * r / 24.0 + abs(h - 0.0175); if (d < 0.0125) tint = cream; lead = min(lead, abs(d - 0.0125) * 0.7); }
+    else if (h < 0.092) {
+      float k = a * 10.0, i = floor(k); vec2 q = vec2((fract(k) - 0.5) * 2.0 * PI * r / 10.0, (h - 0.0635) * 1.12); float d = length(q); vec3 set[5] = vec3[5](amber, cobalt * 1.3, ruby, vec3(0.30, 0.02, 0.42), green * 1.3); tint = d < 0.0095 ? cream * 1.1 : d < 0.0245 ? set[int(mod(i, 5.0))] : (q.y > 0.0) == (q.x > 0.0) ? cobalt : vec3(0.02, 0.22, 0.42);
+      lead = min(abs(d - 0.0245), min(abs(d - 0.0095), min(h - 0.035, 0.092 - h))); if (d > 0.0245) lead = min(lead, min(min(abs(q.x), abs(q.y)), abs(fract(k + 0.5) - 0.5) / 10.0 * 2.0 * PI * r));
+    } else { float k = a * 20.0 + (h > 0.135 ? 0.5 : 0.0); tint = h > 0.135 ? amber : mod(floor(k), 2.0) < 0.5 ? green : cream * vec3(1.0, 0.85, 0.6); lead = min(abs(fract(k + 0.5) - 0.5) / 20.0 * 2.0 * PI * r, min(abs(h - 0.092), abs(h - 0.135))); }
+    float streak = fbm(vec2(a * 70.0, h * 60.0)), solid = smoothstep(w, w * 0.6, lead); c = mix(tint * 0.10, vec3(0.055, 0.050, 0.045), solid); emit = tint * (1.0 - solid) * (0.35 + 1.1 * streak) * (0.75 + 0.55 * exp(-pow((h - 0.05) / 0.05, 2.0))) * 1.15; n = bumpy(n, vec2(a * 6.0, h * 5.0), 9.0, 0.12 * (1.0 - solid)); shine = 0.07; rough = 0.14;
+  } else if (m == SHADE) { c = id == 1 ? vec3(0.8, 0.74, 0.6) : vec3(0.008, 0.070, 0.036); if (id == 1) { if (mirror > 0.0) emit = vec3(0.9, 0.7, 0.45) * 0.8; else c = vec3(0.03); } shine = id == 1 ? 0.0 : 0.06; rough = 0.12; }
+  if (m == LAMP) emit = n.z < 0.0 ? vec3(1.0, 0.82, 0.58) * (mirror > 0.0 ? 9.0 : 0.4) : vec3(0.3, 0.24, 0.15);         // whatever mirrors the lamps adds them itself
   if (m == MAT) c = vec3(0.020, 0.021, 0.022) * (0.7 + 0.6 * noise(p.xy * 300.0));
   if (m == CARPET) {
     float d = max(abs(p.x - MID.x) - 2.6, abs(p.y - MID.y) - 1.9); vec2 g = fract(p.xy * 2.2) - 0.5; c = mix(vec3(0.010, 0.024, 0.072), vec3(0.013, 0.030, 0.088), step(0.0, g.x * g.y)) * (0.7 + 0.6 * mix(0.5, noise(p.xy * 420.0), 1.0 / (1.0 + px * 400.0))); if (abs(d) < 0.03) c = vec3(0.42, 0.30, 0.10);
@@ -188,15 +199,36 @@ void main() {
   if (m == RED) { c = id == 4 ? vec3(0.65, 0.20, 0.02) : id == 0 ? vec3(0.02, 0.10, 0.04) : id == 2 ? vec3(0.5, 0.35, 0.05) : vec3(0.36, 0.02, 0.018); shine = id == 1 ? 0.0 : 0.05; }
   if (m == FLAME) { float k = noise(vec2(atan(p.y, p.x) * 3.0, p.z * 5.0 - time * 3.5)); if (k < (p.z - FLOOR) * 0.55) discard; emit = mix(vec3(3.2, 1.6, 0.35), vec3(2.0, 0.35, 0.03), sat((p.z - FLOOR) * 1.1)); }
 
+  // Wear: scratches in the finish, chips out of edges and corners, and the gaps between parts
+  if (m == RAIL || m == BASE || m == COUNTER || m == PANEL || m == DOOR || m == FRAME || m == JUKE || m == METAL || m == BOARD || m == STEP || m == SEAT || m == SHADE && id == 0) {
+    vec2 u = abs(n.z) > 0.7 ? p.xy : abs(n.x) > abs(n.y) ? p.yz : p.xz; float s = scratches(u, px), high = p.z - FLOOR, much = 0.0, slit = 0.0; bool planed = max(abs(n.x), max(abs(n.y), abs(n.z))) < 0.80 && m != METAL && m != SEAT && m != SHADE; vec3 under = vec3(0.25, 0.135, 0.062);
+    if (m == RAIL) { vec2 q = fold(t.xy), e = abs(t.xy - MID) - vec2(W, H) * 0.5; much = 0.05 + 0.53 * smoothstep(0.128, 0.139, max(e.x, e.y)) * max(smoothstep(0.036, 0.044, p.z), smoothstep(-0.018, -0.029, p.z)); slit = max(gapAt((q.x - q.y) * 0.7071, 0.0016, px) * step(q.x, 0.16), q.y < 0.0 ? gapAt(q.x - W * 0.25, 0.0012, px) : 0.0); }
+    if (m == BASE && id < 3) { vec2 e = abs(t.xy - MID) - vec2(W, H) * 0.5; much = 0.06 + 0.42 * smoothstep(0.16, 0.0, high) + (planed ? 0.35 : 0.0); if (p.z > -0.225 && p.z < -0.083) { float k = e.y > e.x ? abs(fract((t.x + 0.05) / ((W + 0.10) / 4.0) + 0.5) - 0.5) * (W + 0.10) / 4.0 : abs(fract((t.y + 0.05) / ((H + 0.10) / 2.0) + 0.5) - 0.5) * (H + 0.10) / 2.0; slit = gapAt(k, 0.0065, px); } }
+    if (m == COUNTER) { much = (planed ? 0.5 : 0.06) + (id == 1 && high < 0.14 ? 0.35 : 0.0); if (id == 0) slit = gapAt(abs(fract(p.y / 1.38 + 0.5) - 0.5) * 1.38, 0.0014, px); if (id == 1) slit = gapAt(abs(fract((p.x + p.y) / 2.1 + 0.5) - 0.5) * 2.1, 0.0014, px); }
+    if (m == PANEL) much = 0.08 + 0.45 * smoothstep(0.30, 0.0, high) + (planed ? 0.35 : 0.0); if (m == DOOR) much = 0.10 + 0.5 * smoothstep(0.35, 0.0, high); if (m == FRAME) much = planed ? 0.40 : 0.10;
+    if (m == JUKE) { much = 0.45 * smoothstep(0.30, 0.0, high); slit = max(gapAt(high - 0.36, 0.0025, px), gapAt(high - 0.88, 0.0025, px)); }
+    if (m == BOARD) { much = 0.30 * smoothstep(0.12, 0.0, high) + 0.25 * smoothstep(0.66, 0.71, high); under = vec3(0.30, 0.31, 0.33); float a = abs(n.x) > abs(n.y) ? p.y - MID.y : p.x - MID.x; slit = gapAt(abs(fract(a / 1.6) - 0.5) * 1.6, 0.0045, px); vec2 b = vec2(abs(abs(fract(a / 1.6) - 0.5) * 1.6 - 0.035), min(abs(high - 0.06), abs(high - 0.66))); float bolt = length(b); if (bolt < 0.0075) { emit *= 0.1; c = vec3(0.35) * (bolt < 0.0025 ? 0.3 : 1.0); } }
+    if (m == STEP && id == 0) { much = 0.25; under = vec3(0.14, 0.14, 0.15); } if (m == SHADE) { much = 0.22; under = vec3(0.35, 0.34, 0.31); }
+    if (m == SEAT) { c *= 1.0 - 0.35 * smoothstep(0.45, 0.62, wearNoise(p.xy * 60.0 + wearNoise(p.xy * 21.0) * 3.0)) / (1.0 + px * 300.0); s *= 0.4; }
+    if (m == METAL) { float tarnish = fbm(u * 26.0 + p.z * 9.0); c *= 0.70 + 0.45 * tarnish; rough += 0.18 * (1.0 - tarnish) + 0.12 * s; c *= 1.0 - 0.20 * s; }
+    else {
+      vec2 k = chips(u + p.z * 0.37, much, px); c = mix(c * (1.0 - 0.65 * k.y), under * (0.75 + 0.5 * wearNoise(u * 300.0)), k.x); emit *= 1.0 - 0.8 * k.x; shine *= 1.0 - 0.9 * k.x;
+      c = mix(c, c * 1.7 + 0.012, 0.55 * s); rough += 0.10 * s; if (planed) c *= 1.25;                      // rubbed paler along its edges
+    }
+    n = normalize(n + 0.10 * s * vec3(wearHash(floor(u * 90.0)) - 0.5, wearHash(floor(u * 90.0) + 3.0) - 0.5, 0.0)); c *= 1.0 - 0.92 * slit; emit *= 1.0 - 0.95 * slit; shine *= 1.0 - slit;
+  }
+
   // people standing here take some of the light away
   if (n.z > 0.7 && p.z < FLOOR + 0.05) for (int i = 0; i < feet; i++) { vec3 q = p - vec3(foot[i].xy, FLOOR); float d = dot(q.xy, q.xy), up = max(foot[i].z, 0.0); if (d < 0.6) l *= (1.0 - 0.60 * exp(-d / (0.012 + up * 0.10)) / (1.0 + up * 7.0)) * (1.0 - 0.20 * exp(-d / 0.10)); }
   vec3 result = c * l * (1.0 - metal) + emit;
   if (shine > 0.0) {
-    vec3 r = reflect(-v, n); float f = metal > 0.5 ? 0.75 : shine + (1.0 - shine) * pow(1.0 - sat(dot(n, v)), 5.0) * (1.0 - rough) * 0.75, wide = rough * rough + 0.0015; vec3 tint = metal > 0.5 ? c : vec3(1), back = vec3(0); float open = min(1.0, 0.25 + 3.0 * dot(l, vec3(0.33)));
+    bool low = n.z > 0.7 && p.z < FLOOR + 0.05; vec3 r = reflect(-v, n); float f = metal > 0.5 ? 0.75 : shine + (1.0 - shine) * pow(1.0 - sat(dot(n, v)), 5.0) * (1.0 - rough) * 0.75, wide = rough * rough + 0.0015; vec3 tint = metal > 0.5 ? c : vec3(1), back = vec3(0); float open = min(1.0, 0.25 + 3.0 * dot(l, vec3(0.33)));
     if (mirror > 0.0) { vec3 o = p - vec3(MID, 0.45), k = (mix(vec3(-3.7, -4.6, -0.8), vec3(6.0, 5.4, 2.3), step(0.0, r)) - p) / (r + vec3(1e-6)); float far_ = m == ICE ? 60.0 : min(min(k.x, k.y), k.z); back = textureLod(env, o + r * max(far_, 0.0), rough * 5.5).rgb; }
     result += tint * f * back * (m == PLANKS ? 0.8 : 1.0);
-    for (int i = 0; i < glows; i++) { vec3 k = glow[i].xyz - p; float d = length(k), a = dot(r, k / d); if (a < 0.6) continue; float s = wide + 0.0035 / (d * d), g = 1.0 - a; result += tint * f * hue[i] * glow[i].w * open * min(2.5, 0.010 / s) * exp(-g / s) / (0.4 + d * d * 0.3); }
+    for (int i = 0; i < glows; i++) { vec3 k = glow[i].xyz - p; float d = length(k), a = dot(r, k / d); if (a < 0.6) continue; float clear = 1.0;
+      if (low && r.z > 0.02) { vec2 h = p.xy + r.xy * (-0.1 - p.z) / r.z - MID; for (int j = 0; j < 3; j++) { vec2 b = abs(h - vec2(0.0, j == 0 ? 0.0 : j == 1 ? -3.3 : 3.4)) - vec2(1.26, 0.70); if (j == 0 || m == PLANKS) clear *= smoothstep(-0.05, 0.10, length(max(b, 0.0)) + min(max(b.x, b.y), 0.0)); } } float s = wide + 0.0035 / (d * d), g = 1.0 - a; result += tint * f * hue[i] * glow[i].w * clear * open * min(2.5, 0.010 / s) * exp(-g / s) / (0.4 + d * d * 0.3); }
   }
   if (m == ROCK || m == PINE || m == ICE || m == SNOW || m == LOG) result = mix(result, vec3(0.115, 0.115, 0.145), 1.0 - exp(-max(far - 30.0, 0.0) / 3600.0));
-  color = vec4(min(result, vec3(6.0)), far);
+  bool lit = m == CLOTH || m == CUSHION || m == RAIL || m == CUP; float glows_ = m == SHADE && id == 2 || m == LAMP ? 1.0 : m == GLOBE || m == NEON || m == STRIP || m == GLOW || m == FLAME || m == SPOT || m == SCREEN || m == WINDOW ? sqrt(dim) : 0.0;
+  color = vec4(min(result * (lit ? key : glows_ > 0.0 ? glows_ : dim), vec3(14.0)), far);
 }

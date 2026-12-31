@@ -20,8 +20,8 @@ interface Sprite { ctx: Context; m: number[]; r: number; x: number; y: number }
 export interface Guide { x: number; y: number; ball: Ball | null; angle: number; from: { x: number; y: number }; legal: boolean }
 export interface Scene {
   guest?: Person | null;                   // the opponent
-  others: Person[]; beads: Bead[];         // everyone else, and the balls on the other tables
-  balls: Ball[]; cue: { angle: number; pull: number; look: CueLook; side: number; top: number; lift?: number } | null; guide: Guide | null; hand: boolean; time: number;
+  others: Person[]; darts: [number, number, number][]; leaning: [[number, number, number], [number, number, number]] | null; beads: Bead[];         // everyone else, and the balls on the other tables
+  balls: Ball[]; cue: { angle: number; pull: number; look: CueLook; side: number; top: number; lift?: number; from?: { x: number; y: number } } | null; guide: Guide | null; hand: boolean; time: number;
   call: { pocket: number | null } | null;      // set while a pocket has to be called
   numbers: number;                             // how strongly each ball's number floats over it, 0 to 1
 }
@@ -369,7 +369,7 @@ export class TableView {
   }
 
   private drawCue(b: Ball, cue: NonNullable<Scene["cue"]>) {
-    const x = this.x, L = 1.42, a = 0.0055, z = 0.0145, s = this.s;
+    const x = this.x, L = PHYS.CUE, a = 0.0064, z = 0.0145, s = this.s;
     x.save(); x.translate(b.x, b.y); x.rotate(cue.angle + Math.PI); x.translate(PHYS.R + 0.012 + cue.pull * 0.28, 0);
     x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 0.018 * s; x.shadowOffsetX = 0.008 * s; x.shadowOffsetY = 0.016 * s;
     x.beginPath(); x.moveTo(0, -a); x.lineTo(L, -z); x.lineTo(L, z); x.lineTo(0, a); x.fillStyle = "#000"; x.fill(); x.restore();

@@ -4,7 +4,7 @@ import { Opponent, TEXELS, fill, OPPONENT, joint, nearestOnWalkway, outside, sho
 import { PHYS } from "../game/physics";
 
 const { W, H } = PHYS, far = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const shot = (x: number, y: number, dir: number): Shot3 => { const { tip, along } = cueLine({ x, y }, dir, 0, 0, 0); return { ball: [x, y, 0], dir, tip, butt: [0, 1, 2].map((i) => tip[i] + along[i] * 1.42) as Vec }; };
+const shot = (x: number, y: number, dir: number): Shot3 => { const { tip, along } = cueLine({ x, y }, dir, 0, 0, 0); return { ball: [x, y, 0], dir, tip, butt: [0, 1, 2].map((i) => tip[i] + along[i] * PHYS.CUE) as Vec }; };
 
 describe("people", () => {
   it("keeps bones the same length, in reach or not", () => {

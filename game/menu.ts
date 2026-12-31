@@ -54,7 +54,7 @@ export function createMenu(look: Look, stats: Stats, lookChanged: () => void) {
     };
     press("game", (v) => v === look.game);
     $("rules").innerHTML = RULES[look.game].map(([k, v]) => `<li><b>${k}</b> ${v}</li>`).join("");
-    press("cue", (v) => same(CUES[v], look.cue)); press("pattern", (v) => v === look.cue.pattern); press("balls", (v) => v === look.balls); press("table", (v) => v === look.table);
+    press("cue", (v) => same(CUES[v], look.cue)); press("pattern", (v) => v === look.cue.pattern); press("balls", (v) => v === look.balls); press("table", (v) => v === look.table); press("graphics", (v) => v === look.graphics);
   }
   function drawSets() {
     for (const b of document.querySelectorAll<HTMLElement>("[data-balls]"))
@@ -66,6 +66,7 @@ export function createMenu(look: Look, stats: Stats, lookChanged: () => void) {
   for (const b of document.querySelectorAll<HTMLElement>("[data-balls]")) b.onclick = () => { look.balls = b.dataset.balls as BallSet; changed(); };
   for (const b of document.querySelectorAll<HTMLElement>("[data-game]")) b.onclick = () => { look.game = b.dataset.game as Kind; changed(); };
   for (const b of document.querySelectorAll<HTMLElement>("[data-table]")) b.onclick = () => { look.table = b.dataset.table as TableStyle; changed(); };
+  for (const b of document.querySelectorAll<HTMLElement>("[data-graphics]")) b.onclick = () => { look.graphics = b.dataset.graphics as Look["graphics"]; changed(); };
   for (const k of COLORS) $("cue-" + k).oninput = (e) => { look.cue[k] = (e.target as HTMLInputElement).value; changed(); };
 
   /* Statistics */

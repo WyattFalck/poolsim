@@ -6,7 +6,9 @@ import type { GuideLines, Scene } from "./render";
 import type { Potted } from "./pockets";
 import { TEXELS, fill, type Person } from "./people";
 import { Program } from "./program";
-import { Scenery } from "./scenery";
+import { Figures } from "./figures";
+import { Finish, wobble, type Hit } from "./finish";
+import { BRIGHT, Scenery, beams } from "./scenery";
 import type { TableStyle } from "./tables";
 import eyeSource from "./eye.glsl?raw";
 import peopleSource from "./people.glsl?raw";
@@ -44,6 +46,8 @@ export function cueLine(ball: { x: number; y: number }, angle: number, pull: num
   return { along, tip: [ball.x + along[0] * off - n * side * R + c * s * t, ball.y + along[1] * off + c * side * R + n * s * t, R + t * Math.cos(up) + along[2] * off] };
 }
 
+export type Quality = "auto" | "best" | "fast";
+
 export class EyeView {
   readonly canvas = document.createElement("canvas");
   /** Showing the table. */
@@ -51,6 +55,10 @@ export class EyeView {
   private gl: WebGL2RenderingContext | null = null;
   private main: Program | null = null; private folk: Program | null = null;
   private scenery: Scenery | null = null; private stage: { f: WebGLFramebuffer; color: WebGLTexture; deep: WebGLTexture; w: number; h: number } | null = null; private rows = new Float32Array(TEXELS * 4);
+  private figures: Figures | null = null; private depth: { b: WebGLRenderbuffer; w: number; h: number } | null = null;
+  /** The modelled people are for computers that can show everything; others keep the traced ones, as does anyone whose body is still loading. */
+  get modelled() { return this.detail > 2 && this.scale === 1; }
+  private lamps: Partial<Record<TableStyle, number[][]>> = {};
   /** Which table, and so which surroundings. */
   private where: TableStyle = "blue";
   get place() { return this.where; }
@@ -58,7 +66,7 @@ export class EyeView {
   /** This browser has no 3D graphics. */
   failed = false;
   private stance = { x: 0, y: 0, angle: 0, slope: 0.07 };
-  private cam = { eye: [0, 0, 1] as Vec, right: [1, 0, 0] as Vec, up: [0, 1, 0] as Vec, ahead: [0, 0, -1] as Vec, lens: [1, 1] };
+  private cam = { eye: [0, 0, 1] as Vec, right: [1, 0, 0] as Vec, up: [0, 1, 0] as Vec, ahead: [0, 0, -1] as Vec, lens: [1, 1], shift: [0, 0] };
   /** Where the head is asked to go: sideways and up, in metres from its usual place. */
   lean = { side: 0, up: 0 };
   private head = { side: 0, up: 0 };
@@ -69,6 +77,12 @@ export class EyeView {
   private post = { x: 0, y: 0, z: 1, tx: 0, ty: 0, wide: 0.4 };
   private glide = 0;                           // 0 just after a new shot begins, 1 once the camera is behind it
   private samples = 4; private scale = 1; private slow = 0;
+  private finish_: Finish | null = null;
+  /** How much the film stage does: 3 everything, 2 no blur in the distance and rougher light in the air, 1 only glow and smooth edges, 0 none of it. */
+  detail = 3;
+  private fixed = false; private asked: Quality = "auto";
+  /** "auto" starts with everything and gives things up on a slow computer; the others stay as they are. */
+  set quality(q: Quality) { if (q === this.asked) return; this.asked = q; this.fixed = q !== "auto"; this.detail = q === "fast" ? 1 : 3; this.samples = 4; this.scale = 1; this.slow = 0; this.finish_?.forget(); }
   private pictures: Record<string, TexImageSource | null> = { photo: null };
   private stale = { photo: true, balls: true };
   private cueKey = "";
@@ -125,7 +139,7 @@ export class EyeView {
     if (!gl) throw new Error("no WebGL 2");
     this.canvas.addEventListener("webglcontextlost", () => { this.gl = null; this.fail("graphics lost"); });
     this.folk = new Program(gl, peopleSource, (p) => { gl.uniform1i(p.u("folk"), 5); gl.uniform1i(p.u("deep"), 7); });
-    if (gl.getExtension("EXT_color_buffer_float")) { this.scenery = new Scenery(gl); this.scenery.use(this.where).catch((e) => this.fail(e)); }
+    if (gl.getExtension("EXT_color_buffer_float")) { this.scenery = new Scenery(gl); this.finish_ = new Finish(gl); this.scenery.use(this.where).catch((e) => this.fail(e)); }
     this.main = new Program(gl, eyeSource, () => this.setUpView());
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -156,6 +170,7 @@ export class EyeView {
   /** Where the view is drawn before the opponent is added: its colours, and how far away everything is. */
   private staged(gl: WebGL2RenderingContext, w: number, h: number) {
     if (!this.scenery) return null;                                  // this graphics card cannot keep distances
+    if (this.stage) { gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, this.stage.color); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.stage.deep); }
     if (!this.stage) {
       const f = gl.createFramebuffer(), color = this.texture(8, gl.NEAREST, gl.CLAMP_TO_EDGE), deep = this.texture(7, gl.NEAREST, gl.CLAMP_TO_EDGE);
       this.stage = { f, color, deep, w: 0, h: 0 };
@@ -171,31 +186,42 @@ export class EyeView {
     return s;
   }
   /** Put the finished view on the canvas, with everyone in it, the furthest first. */
-  private present(gl: WebGL2RenderingContext, guest: Person | null, others: Person[], cloth: readonly number[], w: number, h: number) {
-    const s = this.stage!, f = this.folk!, place = PLACES[this.place], { eye, right, up, ahead, lens } = this.cam;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  private present(gl: WebGL2RenderingContext, guest: Person | null, others: Person[], cloth: readonly number[], w: number, h: number, whole: WebGLFramebuffer | null) {
+    const f = this.folk!, place = PLACES[this.place], { eye, right, up, ahead, lens } = this.cam;
+    if (whole) { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, whole); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]); } else { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.stage!.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); }
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, whole);
+    if (whole) { gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); }
     if (!this.ready(f)) return;
-    gl.useProgram(f.p); gl.uniform2f(f.u("size"), w, h); gl.uniform2f(f.u("lens"), lens[0], lens[1]);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(f.p); gl.uniform2f(f.u("size"), w, h); gl.uniform2f(f.u("lens"), lens[0], lens[1]); gl.uniform2fv(f.u("shift"), this.cam.shift); gl.uniform1i(f.u("plain"), Number(!!whole));
     for (const [k, v] of Object.entries({ eye, right, up, ahead, cloth, air: place.air, sun: place.sun })) gl.uniform3fv(f.u(k), v);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
+    this.target = null;
+    if (whole && this.modelled) {
+      this.figures ??= new Figures(gl); this.target = whole; const d = this.depth ??= { b: gl.createRenderbuffer(), w: 0, h: 0 }; gl.bindFramebuffer(gl.FRAMEBUFFER, whole); gl.bindRenderbuffer(gl.RENDERBUFFER, d.b);
+      if (d.w !== w || d.h !== h) { d.w = w; d.h = h; gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); } gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d.b); gl.viewport(0, 0, w, h); gl.useProgram(f.p);
+    }
     const away = (p: Person) => Math.hypot(p.pose.x - eye[0], p.pose.y - eye[1]);
-    for (const p of (guest ? [guest, ...others] : [...others]).sort((a, b) => away(b) - away(a))) this.drawPerson(gl, f, p, p === guest, w, h);
+    for (const p of (guest ? [guest, ...others] : [...others]).sort((a, b) => away(b) - away(a))) this.drawPerson(gl, f, p, p === guest, w, h, cloth);
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
   }
-  private drawPerson(gl: WebGL2RenderingContext, f: Program, p: Person, host: boolean, w: number, h: number) {
+  private target: WebGLFramebuffer | null = null;
+  private drawPerson(gl: WebGL2RenderingContext, f: Program, p: Person, host: boolean, w: number, h: number, cloth: readonly number[]) {
     const { eye, ahead, lens } = this.cam; if (dot(ahead, [p.pose.x - eye[0], p.pose.y - eye[1], 0]) < -1.2) return;
     fill(this.rows, 0, p); let x0 = 1, x1 = 0, y0 = 1, y1 = 0;         // the part of the screen they take up
     const seen = (v: ArrayLike<number>, r: number) => { const q = this.project(v[0], v[1], v[2]); if (!q) { x0 = y0 = 0; x1 = y1 = 1; return; } const a = r / Math.max(q.far, 0.1) / lens[0] / 2, b = r / Math.max(q.far, 0.1) / lens[1] / 2; x0 = Math.min(x0, q.x - a); x1 = Math.max(x1, q.x + a); y0 = Math.min(y0, q.y - b); y1 = Math.max(y1, q.y + b); };
     for (let i = 0; i < 16; i++) seen(this.rows.subarray(i * 4, i * 4 + 3), i === 3 ? 0.27 : 0.21);
     if (p.pose.hold === "cue") for (const v of p.pose.cue) seen(v, 0.03);
-    if (p.dart) seen(p.dart, 0.2);
     const l = Math.max(0, Math.floor(x0 * w)), m = Math.min(w, Math.ceil(x1 * w)), t = Math.max(0, Math.floor((1 - y1) * h)), b = Math.min(h, Math.ceil((1 - y0) * h));
     if (m <= l || b <= t) return;
-    gl.activeTexture(gl.TEXTURE5); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, 1, 0, gl.RGBA, gl.FLOAT, this.rows);
     const body = this.rows.subarray(4, 7), off = Math.hypot(body[0] - eye[0], body[1] - eye[1], body[2] - eye[2]);
-    gl.uniform1f(f.u("strength"), 0.12 + 0.88 * Math.max(0, Math.min(1, (off - 0.75) / 0.5)));       // see through them when they stand in your way
-    gl.uniform1i(f.u("host"), Number(host)); gl.scissor(l, t, m - l, b - t); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const clear = Math.max(0, Math.min(1, (off - 0.75) / 0.5)), lit = BRIGHT[this.place], key = host ? (lit.room + lit.table) / 2 : Math.min(1, lit.room * 1.15), strength = host ? 0.12 + 0.88 * clear : clear; if (!strength) return;
+    if (this.target && this.figures!.has(p.outfit.body)) {
+      const { air, sun } = PLACES[this.place]; this.figures!.draw(p, p.outfit.body, this.cam, { target: this.target, w, h, cloth, air, sun, host, plain: true, strength, key, frame: this.finish_?.turn ?? 0, box: [l, t, m - l, b - t] }); gl.useProgram(f.p); gl.enable(gl.BLEND); return;
+    }
+    gl.activeTexture(gl.TEXTURE5); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, 1, 0, gl.RGBA, gl.FLOAT, this.rows);
+    gl.uniform1f(f.u("strength"), strength);       // see through them when they stand in your way
+    gl.uniform1i(f.u("host"), Number(host)); gl.uniform1f(f.u("key"), key); gl.scissor(l, t, m - l, b - t); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   private upload(gl: WebGL2RenderingContext) {
@@ -259,10 +285,11 @@ export class EyeView {
     // Leaning swings the head round while it keeps looking at the same place; it never goes below the rails.
     const p = this.post, w = this.walk * this.walk * (3 - 2 * this.walk), side = this.head.side * (1 - w), rise = this.head.up * (1 - w);
     const place: Vec = [mix(s.x - c * back_ - n * side, p.x, w), mix(s.y - n * back_ + c * side, p.y, w), mix(Math.max(Math.min(high, 0.15), high + rise), p.z, w)];
-    const target: Vec = [mix(s.x + c * look, p.tx, w), mix(s.y + n * look, p.ty, w), 0.075 * (1 - w)], eye = place;
+    const target: Vec = [mix(s.x + c * look, p.tx, w), mix(s.y + n * look, p.ty, w), 0.16 * (1 - w)], eye = place;
     const ahead = unit([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]), right = unit(cross([0, 0, 1], ahead));
     const tan = mix(Math.min(0.8, Math.max(0.384, 0.42 / aspect)), p.wide, w);
-    this.cam = { eye, right, up: cross(ahead, right), ahead, lens: [tan * aspect, tan] };
+    if (jump) this.finish_?.forget();
+    this.cam = { eye, right, up: cross(ahead, right), ahead, lens: [tan * aspect, tan], shift: [0, 0] };
   }
 
   /** Where a point shows, as fractions of the screen, and how far off it is. Null behind the camera. */
@@ -278,35 +305,42 @@ export class EyeView {
   }
 
   /** Draw the scene; the picture is then in `canvas`. */
+  /** The shot being played, for the chalk it knocks off. */
+  hit: Hit | null = null;
   render(scene: Scene, potted: Potted[], guide: GuideLines | null, cloth: readonly number[], w: number, h: number, dt: number) {
     const gl = this.gl;
     if (!gl || !this.main || !this.ready(this.main)) return;
     // Trade smoothness of edges, then sharpness, for speed on a slow computer.
     if (this.on) this.slow = Math.max(0, this.slow + (dt > 0.024 ? 1 : -1));
-    if (this.slow > 25) { this.slow = 0; if (this.samples > 1) this.samples >>= 1; else this.scale = Math.max(0.5, this.scale * 0.8); }
-    const most = Math.min(1, Math.sqrt(2.3e6 / (w * h))) * this.scale, cw = Math.round(w * most), ch = Math.round(h * most);
+    if (this.fixed) this.slow = 0;
+    if (this.slow > 25) { this.slow = 0; if (this.detail > 0) this.detail--; else if (this.samples > 1) this.samples >>= 1; else this.scale = Math.max(0.5, this.scale * 0.8); }
+    const most = Math.min(1, Math.sqrt((this.detail > 2 ? 3.0e6 : 2.3e6) / (w * h))) * this.scale, cw = Math.round(w * most), ch = Math.round(h * most);
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
+    const film = this.detail > 0 && this.finish_ && this.scenery && this.ready(this.finish_) && this.ready(this.folk) ? this.finish_ : null, step = wobble(film?.turn ?? 0);
+    this.cam.shift = film ? [2 * step[0] / cw * this.cam.lens[0], 2 * step[1] / ch * this.cam.lens[1]] : [0, 0]; const samples = film ? Math.min(2, this.samples) : this.samples;
     const feet = [scene.guest, ...scene.others].flatMap((p) => p ? p.pose.feet.flatMap((v) => [v[0], v[1], v[2] + 0.725, 0]) : []);
-    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, Math.max(1, this.samples));
-    const stage = this.staged(gl, cw, ch);
+    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, scene.darts, scene.leaning, Math.max(1, this.samples));
+    const stage = film ? null : this.staged(gl, cw, ch), first = film?.sheet("stage", cw, ch, [gl.RGBA16F, gl.R32F]);
+    if (first) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, first.f); }
     gl.useProgram(this.main.p); gl.viewport(0, 0, cw, ch);
     const place = PLACES[this.place]; gl.uniform4fv(this.u("walls"), place.walls);
     gl.uniform3fv(this.u("air"), place.air); gl.uniform3fv(this.u("sun"), place.sun);
     const { eye, right, up, ahead, lens } = this.cam;
-    gl.uniform2f(this.u("size"), cw, ch); gl.uniform1i(this.u("samples"), this.samples); gl.uniform2f(this.u("lens"), lens[0], lens[1]);
+    gl.uniform2f(this.u("size"), cw, ch); gl.uniform1i(this.u("samples"), samples); gl.uniform2f(this.u("lens"), lens[0], lens[1]); gl.uniform2fv(this.u("shift"), this.cam.shift); gl.uniform1i(this.u("plain"), Number(!!film)); gl.uniform1f(this.u("key"), this.scenery ? BRIGHT[this.place].table : 1); gl.uniform1i(this.u("icy"), Number(this.place === "ice")); gl.uniform1f(this.u("frame"), film ? film.turn % 64 : 0);
     for (const [k, v] of Object.entries({ eye, right, up, ahead, cloth })) gl.uniform3fv(this.u(k), v);
 
     const list: { b: Ball; z: number }[] = [...scene.balls.filter((b) => b.on).map((b) => ({ b, z: R + b.z })), ...potted.map((p) => ({ b: p.ball, z: p.z + R }))].slice(0, 17);
     gl.uniform1i(this.u("count"), list.length);
     if (list.length) {
       gl.uniform4fv(this.u("balls"), list.flatMap(({ b, z }) => [b.x, b.y, z, b.id]));
+      const open = film ? Math.min(dt, 1 / 60) * 0.6 : 0; gl.uniform3fv(this.u("speed"), list.flatMap(({ b, z }) => b.on && z > 0 ? [b.vx * open, b.vy * open, b.vz * open] : [0, 0, 0]));
       ["axisA", "axisB", "axisC"].forEach((n, i) => gl.uniform3fv(this.u(n), list.flatMap(({ b }) => b.m.slice(i * 3, i * 3 + 3))));
     }
     const cue = scene.cue, ball = scene.balls.find((b) => b.id === 0)!;
     gl.uniform1i(this.u("cueOn"), Number(!!cue));
     if (cue) {
       this.useCue(gl, cue.look);
-      const { tip, along } = cueLine(ball, cue.angle, cue.pull, cue.side, cue.top, cue.lift);
+      const { tip, along } = cueLine(cue.from ?? ball, cue.angle, cue.pull, cue.side, cue.top, cue.lift);
       gl.uniform3fv(this.u("along"), along); gl.uniform3fv(this.u("tip"), tip);
     }
     gl.uniform1i(this.u("lines"), guide?.lines.length ?? 0);
@@ -318,6 +352,10 @@ export class EyeView {
       return [p.x, p.y, p.r + 0.014, !call || (call.pocket !== null && !chosen) ? 0 : chosen ? 1 : 0.55 + 0.25 * Math.sin(scene.time * 4)];
     }));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (stage) this.present(gl, scene.guest ?? null, scene.others, cloth, cw, ch);
+    if (stage) this.present(gl, scene.guest ?? null, scene.others, cloth, cw, ch, null);
+    if (film && first) {
+      const whole = film.sheet("whole", cw, ch, [gl.RGBA16F, gl.RG16F]); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, first.f); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, first.t[1]);
+      this.present(gl, scene.guest ?? null, scene.others, cloth, cw, ch, whole.f); film.show(whole, this.cam, this.place, this.lamps[this.place] ??= beams(this.place), scene.time, this.hit, this.detail);
+    }
   }
 }
