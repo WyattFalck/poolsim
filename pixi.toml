@@ -1,0 +1,14 @@
+# Supplies Node.js, so it does not have to be installed separately.
+[workspace]
+name = "poolsim"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-arm64"]
+
+[dependencies]
+nodejs = "24.*"
+
+[tasks]
+setup = { cmd = "npm install --no-fund --no-audit", inputs = ["package.json", "package-lock.json"], outputs = ["node_modules/.package-lock.json"] }
+dev = { cmd = "npm run dev", depends-on = ["setup"] }
+test = { cmd = "npm test", depends-on = ["setup"] }
+build = { cmd = "npm run build", depends-on = ["setup"] }

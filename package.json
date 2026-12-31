@@ -1,0 +1,20 @@
+{
+  "name": "poolsim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Eight-ball, nine-ball and straight pool in the browser, seen from behind the cue",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --open",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

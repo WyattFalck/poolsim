@@ -1,0 +1,291 @@
+// The table as a player sees it from behind the cue. The picture taken from above is laid over
+// the real shape of the table, which must match game/physics.ts; balls and cue are traced exactly.
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+uniform vec2 size;
+uniform int samples;
+uniform vec3 eye, right, up, ahead;
+uniform vec2 lens;               // half the view's width and height at distance 1
+uniform sampler2D photo, stick, world;           // world: the surroundings from here, and how far away they are
+uniform samplerCube env;                         // the surroundings seen from over the table, for reflections
+uniform sampler2DArray paint, finish;
+uniform vec4 region;             // where the picture lies: x0, y0, width, height
+uniform vec3 cloth;
+uniform int count;
+uniform vec4 balls[17];          // centre, and which ball
+uniform vec3 axisA[17], axisB[17], axisC[17];
+uniform bool cueOn;
+uniform vec3 tip, along;         // the cue: its tip, and the direction to the butt
+uniform int lines;
+uniform vec4 line[3];
+uniform vec4 ring;               // centre, radius, and whether to draw it
+uniform vec3 ink;
+uniform vec4 walls;              // about where the walls stand: x0, y0, x1, y1
+uniform int zero;                // always 0: keeps the compiler from unrolling loops, which takes it many seconds
+uniform vec3 air, sun;
+uniform vec4 calls[6];           // rings on pockets: centre, radius, strength
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec4 deep;             // how far away it all is, for drawing the opponent into it
+
+const float W = 2.24, H = 1.12, R = 0.028575, D = 0.05, PI = 3.14159265, LONG = 1.42, FLOOR = -0.8;
+const int BED = 1, CUSHION = 2, RAIL = 3, CUP = 4;
+const vec3 WARM = vec3(1.0, 0.8, 0.55);
+vec3 lampAt(int i) { return vec3(W * (i == 0 ? 0.18 : i == 1 ? 0.5 : 0.82), H * 0.5, 0.98); }
+float sat(float t) { return clamp(t, 0.0, 1.0); }
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+float box2(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float slab(float d2, float z, float lo, float hi, float r) {
+  vec2 w = vec2(d2, abs(z - 0.5 * (lo + hi)) - 0.5 * (hi - lo)) + r;
+  return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - r;
+}
+float quad(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {
+  vec2 v[4] = vec2[4](a, b, c, d);
+  float m = 1e9, s = 1.0;
+  for (int i = 0, j = 3; i < 4; j = i, i++) {
+    vec2 e = v[j] - v[i], w = p - v[i], k = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+    m = min(m, dot(k, k));
+    bvec3 t = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
+    if (all(t) || all(not(t))) s = -s;
+  }
+  return s * sqrt(m);
+}
+vec2 fold(vec2 p) { return vec2(min(p.x, W - p.x), min(p.y, H - p.y)); }
+float holes(vec2 q) { return min(length(q + 0.02) - 0.066, length(q - vec2(W * 0.5, -0.04)) - 0.056); }
+float cushion(vec2 q) {
+  float jc = D * 1.27994, js = D * 0.249328, cc = 0.088, m = 0.065;
+  return min(quad(q, vec2(cc - jc, -D), vec2(cc, 0), vec2(W * 0.5 - m, 0), vec2(W * 0.5 - m + js, -D)),
+             quad(q, vec2(-D, cc - jc), vec2(0, cc), vec2(0, H), vec2(-D, H)));
+}
+int mat;
+float table(vec3 p) {
+  vec2 q = fold(p.xy);
+  float outer = box2(p.xy - vec2(W, H) * 0.5, vec2(W, H) * 0.5 + 0.14, 0.075), hole = holes(q), inner = -min(q.x, q.y) - D;
+  float best = slab(max(outer, max(-inner, -hole)), p.z, -0.03, 0.046, 0.007), d; mat = RAIL;
+  d = slab(max(abs(hole - 0.010) - 0.010, max(outer + 0.006, -inner)), p.z, 0.0, 0.0495, 0.0035); if (d < best) best = d;
+  d = max(slab(outer + 0.02, p.z, -0.24, 0.0, 0.002), -max(hole, -p.z - 0.17)); if (d < best) { best = d; mat = hole < 0.002 ? CUP : BED; }
+  // cushions: the top slopes down from the rail to the nose, and the face below it slopes back to the bed
+  float k = cushion(q), top = 0.0350 + 0.17 * clamp(-k, 0.0, D), low = 0.0290 - 1.25 * clamp(-k, 0.0, D);
+  vec2 w = vec2(k, max(p.z - top, (low - p.z) * 0.62)) + 0.003;
+  d = (min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.003) * 0.9; if (d < best) { best = d; mat = CUSHION; }
+  return best;
+}
+
+/** The picture's light, before the film curve it was finished with. */
+vec3 unfilm(vec3 c) {
+  vec3 y = min(pow(c, vec3(2.2)), 0.97), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y;
+  return (-b + sqrt(b * b + 0.56 * a * y)) / (2.0 * a);
+}
+vec3 above(vec2 p, float lod) { return unfilm(textureLod(photo, (p - region.xy) / region.zw, lod).rgb); }
+
+/** What a ball or the varnish reflects from the room. */
+vec3 room(vec3 o, vec3 d) {
+  vec2 k = (mix(walls.xy, walls.zw, step(0.0, d.xy)) - o.xy) / (d.xy + vec2(1e-7)); float t = min(k.x, k.y);
+  if (d.z < -0.0001) t = min(t, (FLOOR - o.z) / d.z);
+  return textureLod(env, o + d * t - vec3(W * 0.5, H * 0.5, 0.45), 1.0).rgb;
+}
+
+float ballHit(vec3 o, vec3 d, vec3 c) {
+  vec3 q = c - o; float b = dot(q, d); vec3 k = q - d * b; float h = R * R - dot(k, k);
+  return h > 0.0 && b > 0.0 ? b - sqrt(h) : 1e9;
+}
+vec3 local(int i, vec3 n) { return vec3(dot(axisA[i], n), dot(axisB[i], n), dot(axisC[i], n)); }
+vec3 ballUv(int i, vec3 n) { vec3 l = local(i, n); return vec3(atan(l.y, l.x) / (2.0 * PI), acos(clamp(l.z, -1.0, 1.0)) / PI, balls[i].w); }
+
+/** Shadows on the cloth or rails: one per lamp from each ball, a dark patch under it, and the cue's. */
+float shadow(vec3 p) {
+  float s = 1.0;
+  if (p.z > -0.01) for (int i = 0; i < count; i++) {
+    vec3 b = balls[i].xyz; vec2 k = p.xy - b.xy;
+    float high = max(0.0, b.z - R), wide = R * 1.45 + high * 0.25;                       // in the air its shadows slide away and soften
+    if (b.z < 0.0 || dot(k, k) > (0.11 + high) * (0.11 + high)) continue;
+    float all = 0.05; vec3 each, away[3];
+    for (int j = 0; j < 3; j++) { vec3 l = lampAt(j) - b; float r = length(l); l /= r; each[j] = 0.507 * l.z * l.z / (r * r); away[j] = l; all += each[j]; }
+    for (int j = 0; j < 3; j++) s *= 1.0 - sat(1.05 * each[j] / all) * (1.0 - smoothstep(0.35, 1.0, length(k + away[j].xy / away[j].z * (R * 1.5 + high)) / wide));
+    s *= 1.0 - 0.72 * exp(-high * 60.0) * (1.0 - smoothstep(0.1, 1.05, length(k) / R));
+  }
+  if (cueOn) {
+    vec2 a = tip.xy, e = along.xy * LONG; float t = clamp(dot(p.xy - a, e) / dot(e, e), 0.0, 1.0), high = tip.z + along.z * LONG * t - p.z;
+    s *= 1.0 - 0.55 * smoothstep(0.010 + 0.009 * t + high * 0.16, 0.004, length(p.xy - a - e * t)) * step(0.0, high) / (1.0 + high * 6.0);
+  }
+  return s;
+}
+
+/** Aiming lines and pocket rings, drawn on the table. */
+vec3 marks(vec3 c, vec3 p, float px) {
+  float w = max(0.0016, px * 0.8), on = 0.0;
+  if (p.z < 0.01 && p.z > -0.01) {
+    for (int i = 0; i < lines; i++) {
+      vec2 a = line[i].xy, e = line[i].zw - a; float l = length(p.xy - a - e * clamp(dot(p.xy - a, e) / max(dot(e, e), 1e-9), 0.0, 1.0));
+      on = max(on, smoothstep(w * 1.5, w * 0.7, l));
+    }
+    if (ring.w > 0.0) on = max(on, smoothstep(w * 1.5, w * 0.7, abs(length(p.xy - ring.xy) - ring.z)));
+  }
+  c = mix(c, ink, on * 0.85);
+  if (p.z > 0.040 || abs(p.z) < 0.004) for (int i = 0; i < 6; i++) if (calls[i].w > 0.0) {
+    float l = abs(length(p.xy - calls[i].xy) - calls[i].z);
+    c = mix(c, vec3(1.6, 0.85, 0.22), sat(calls[i].w) * (smoothstep(max(0.005, px * 1.5), max(0.003, px), l) + 0.35 * exp(-l * 60.0)));
+  }
+  return c;
+}
+
+vec3 ballColor(int i, vec3 p, vec3 rd, float px) {
+  vec3 c = balls[i].xyz, n = (p - c) / R, uv = ballUv(i, n);
+  float lod = max(0.0, log2(px / R * 512.0 / (2.0 * PI)) - 0.3);
+  vec3 base = textureLod(paint, uv, lod).rgb; base *= base;
+  vec2 f = textureLod(finish, uv, lod).rg; float metal = f.x * 2.0 - 1.0, shiny = max(0.0, metal);
+  vec3 r = reflect(rd, n);
+  float lit = 0.05 + 0.04 * n.z, onCloth = 0.06, open = 1.0;
+  int seen = -1; float near = 1e9;
+  for (int k = 0; k < count; k++) if (k != i) {                       // neighbours: less light between them, and a reflection
+    vec3 q = balls[k].xyz - p; float d2 = dot(q, q);
+    if (d2 > 0.04) continue;
+    open *= 1.0 - 0.75 * sat(dot(n, q) / sqrt(d2)) * R * R / d2;
+    float t = ballHit(p, r, balls[k].xyz); if (t < near) { near = t; seen = k; }
+  }
+  for (int j = 0; j < 3; j++) {
+    vec3 l = lampAt(j) - c; float d = length(l); l /= d; float power = 0.507 * l.z / (d * d);
+    lit += power * max(0.0, dot(n, l)); onCloth += power * l.z;
+  }
+  vec3 under = cloth * onCloth * 0.6 * (0.5 - 0.5 * n.z) * smoothstep(-1.3, 0.2, n.z);
+  vec3 col = base * (lit * WARM * open + under) * (1.0 - 0.65 * shiny);
+  float edge = pow(1.0 - sat(-dot(rd, n)), 5.0), mirror = 0.05 + 0.95 * edge;
+  mirror = metal < 0.0 ? mirror * (1.0 + 0.85 * metal) : mix(mirror, max(mirror, 0.72), shiny);
+  vec3 env;
+  if (seen >= 0) { vec3 m = (p + r * near - balls[seen].xyz) / R; env = textureLod(paint, ballUv(seen, m), 3.0).rgb; env *= env * (0.12 + 0.35 * sat(m.z)); }
+  else if (r.z < 0.0) {
+    vec2 h = p.xy - r.xy * p.z / r.z; float gap = length(h - c.xy);
+    env = all(greaterThan(h, vec2(-0.14))) && all(lessThan(h, vec2(W, H) + 0.14)) ? above(h, 4.0) * smoothstep(0.0, 2.5 * R, gap) : vec3(0.01, 0.006, 0.004);
+  } else {
+    float k = (0.98 - p.z) / max(r.z, 0.03); vec2 h = p.xy + r.xy * k; env = room(p, r) * 0.7;
+    for (int j = 0; j < 3; j++) { float d = length(h - lampAt(j).xy); env += WARM * (22.0 * smoothstep(0.17, 0.12, d) + 1.2 * exp(-d * d / 0.12)); }
+  }
+  col += env * mirror * mix(vec3(1.0), base, shiny) * (1.0 - 0.45 * shiny);
+  col += base * f.y;
+  return 1.25 * col * (c.z < R * 0.9 ? exp((c.z - R) * 11.0) : 1.0);         // potted: down in the dark
+}
+
+/** Plain cloth for a cushion: a strip of the bed beside it, clear of the string line. */
+vec3 strip(vec2 p, float lod) {
+  vec2 q = fold(p);
+  if (q.x < q.y) p.x += p.x < W * 0.5 ? 0.10 : -0.10;
+  else { p.y += p.y < H * 0.5 ? 0.10 : -0.10; if (p.x < W * 0.5) p.x += 0.58; }
+  return above(p, lod);
+}
+
+vec3 tableColor(vec3 p, vec3 rd, int m, float px) {
+  float lod = log2(max(px / region.z * float(textureSize(photo, 0).x) * 1.6, 1.0));
+  if (m == BED && p.z > -0.004) {                                    // the picture shows the cushion where it hangs over the cloth
+    float k = cushion(fold(p.xy));
+    return k < 0.0 ? strip(p.xy, lod) * 0.10 : above(p.xy, lod) * shadow(p);
+  }
+  vec3 n = vec3(0);
+  for (int i = zero; i < 4; i++) { vec3 k = 2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0; n += k * table(p + k * 0.0006); }
+  n = normalize(n);
+  if (m == CUP) {                                                    // a cord net on the wall of the pocket
+    vec2 q = fold(p.xy), c = length(q + 0.02) < length(q - vec2(W * 0.5, -0.04)) ? q + 0.02 : q - vec2(W * 0.5, -0.04);
+    float turn = atan(c.y, c.x) / (2.0 * PI) * 14.0, deep = -p.z / 0.030;
+    float cord = min(abs(fract(turn + deep * 0.5) - 0.5), abs(fract(turn - deep * 0.5) - 0.5));
+    return mix(vec3(0.010, 0.006, 0.004), vec3(0.30, 0.22, 0.13), smoothstep(0.13, 0.05, cord) * 0.9) * exp(p.z * 20.0) * (p.z < -0.165 ? 0.3 : 1.0);
+  }
+  if (m == RAIL && n.z < 0.6 && p.z < 0.034 && holes(fold(p.xy)) > 0.022 && min(fold(p.xy).x, fold(p.xy).y) > -D - 0.01) return cloth * 0.04;      // in the dark under the cushion
+  if (m == BED) return vec3(0.030, 0.010, 0.005) * (0.35 + 0.65 * max(0.0, 1.0 + p.z * 5.0)) * (0.8 + 0.4 * hash(floor(vec2(p.x + p.y, p.z) * vec2(40.0, 900.0))));      // the wooden body
+  if (m == CUSHION) {
+    float deep = -cushion(fold(p.xy)), flat_ = 0.0, tilted = 0.0;
+    for (int j = 0; j < 3; j++) { vec3 l = lampAt(j) - p; float d = length(l), a = 1.0 / (d * d * d); flat_ += l.z * a; tilted += max(0.0, dot(n, l)) * a; }
+    float top = pow(tilted / flat_, 1.8) * (1.0 - 0.5 * smoothstep(0.030, 0.050, deep)) * 0.92 + 0.22 * smoothstep(0.009, 0.003, deep);
+    float face = 0.13 + 0.24 * smoothstep(0.004, 0.030, p.z);                 // turned away from the lamps, lit by the cloth
+    return strip(p.xy, lod) * mix(face, top, smoothstep(0.05, 0.45, n.z)) * shadow(p);
+  }
+  float flatness = smoothstep(0.35, 0.8, n.z);
+  vec3 c = above(p.xy - n.xy * 0.010 * (1.0 - flatness), lod);
+  float side = 0.16;
+  for (int j = 0; j < 3; j++) { vec3 l = lampAt(j) - p; float d = length(l); side += 0.5 * max(0.0, dot(n, l / d)) / (d * d); }
+  c *= mix(min(side, 1.0), 1.0, flatness) * shadow(p);
+  if (m == RAIL) {                                                   // varnish
+    vec3 r = reflect(rd, n); float f = 0.035 + 0.6 * pow(1.0 - sat(-dot(rd, n)), 5.0); vec3 env = room(p, r);
+    if (r.z > 0.02) { vec2 h = p.xy + r.xy * (0.98 - p.z) / r.z; for (int j = 0; j < 3; j++) env += WARM * 5.0 * smoothstep(0.30, 0.08, length(h - lampAt(j).xy)); }
+    c += env * f;
+  }
+  return c;
+}
+
+/** The table's four legs and their feet, or a miss. */
+float box(vec3 o, vec3 k, vec3 lo, vec3 hi, out vec3 n) {
+  vec3 u = (lo - o) * k, v = (hi - o) * k, a = min(u, v), b = max(u, v); float near = max(a.x, max(a.y, a.z)), far = min(b.x, min(b.y, b.z));
+  n = -sign(k) * step(vec3(near), a); return near < far && near > 0.0 ? near : 1e9;
+}
+vec3 legs(vec3 rd, inout float t) {
+  vec3 k = 1.0 / (rd + vec3(1e-7)), c = vec3(0), n, m;
+  for (int i = zero; i < 4; i++) {
+    vec2 at = vec2(W, H) * 0.5 + (vec2(W, H) * 0.5 - vec2(0.12, 0.08)) * vec2(i % 2 == 0 ? -1 : 1, i < 2 ? -1 : 1); float near = 1e9;
+    for (int j = zero; j < 3; j++) {
+      float r = j == 0 ? 0.066 : j == 1 ? 0.088 : 0.092; vec2 z = j == 0 ? vec2(FLOOR + 0.07, -0.23) : j == 1 ? vec2(FLOOR, FLOOR + 0.085) : vec2(-0.32, -0.22);
+      float h = box(eye, k, vec3(at - r, z.x), vec3(at + r, z.y), n); if (h < near) { near = h; m = n; }
+    }
+    if (near >= t) continue;
+    t = near; vec3 p = eye + rd * t; vec2 q = abs(p.xy - at); float across = abs(m.x) > 0.5 ? q.y : q.x, high = (p.z - FLOOR) / 0.57;
+    float grain = 0.75 + 0.5 * hash(floor(vec2((p.x + p.y) * 260.0, p.z * 9.0))), panel = p.z > FLOOR + 0.13 && p.z < -0.37 ? mix(1.0, 0.55, smoothstep(0.004, 0.0, abs(across - 0.042))) : 1.0;
+    c = vec3(0.115, 0.036, 0.014) * grain * panel * (air * 2.2 + sun * max(0.0, dot(m, vec3(0.55, 0.79, 0.28))) + vec3(0.20, 0.15, 0.10) * (0.35 + 0.65 * (1.0 - high)) * (0.55 + 0.45 * abs(m.y)));
+  }
+  return c;
+}
+
+/** Everything but the balls and cue along a ray: its colour, and how far away it is. */
+vec3 scene(vec3 rd, float pixel, out float far) {
+  vec4 beyond = texelFetch(world, ivec2(gl_FragCoord.xy), 0); far = beyond.a;
+  if (rd.z > -0.001) return beyond.rgb;
+  float t = (0.056 - eye.z) / rd.z, end = -eye.z / rd.z;
+  vec3 a = eye + rd * t, b = eye + rd * end;
+  vec2 lo = vec2(0.03), hi = vec2(W, H) - 0.03;
+  if (all(greaterThan(min(a.xy, b.xy), lo)) && all(lessThan(max(a.xy, b.xy), hi))) {       // plain cloth, the usual case
+    far = end; float px = pixel * end; return marks(tableColor(b, rd, BED, px), b, px);
+  }
+  float stop = (-0.25 - eye.z) / rd.z; vec2 c = vec2(W, H) * 0.5, k = 1.0 / (rd.xy + vec2(1e-7)), u = (c - eye.xy) * k, v = abs(k) * (c + 0.145);
+  t = max(t, max(u.x - v.x, u.y - v.y)); stop = min(stop, min(u.x + v.x, u.y + v.y));
+  float d = 0.0;
+  for (int i = 0; i < 70 && t < stop; i++) {
+    vec3 p = eye + rd * t; d = table(p);
+    if (d < 0.00025) { int m = mat; far = t; float px = pixel * t; return marks(tableColor(p, rd, m, px), p, px); }
+    t += d;
+  }
+  float leg = 1e9; vec3 wood = legs(rd, leg);
+  if (leg < 1e8) { far = leg; return wood; }
+  return beyond.rgb;
+}
+
+float depth = -1.0;
+vec3 trace(vec2 at, float pixel) {
+  vec3 rd = normalize(ahead + right * at.x + up * at.y); float t, near = 1e9; int hit = -1;
+  vec3 c = scene(rd, pixel, t);
+  for (int i = 0; i < count; i++) { float k = ballHit(eye, rd, balls[i].xyz); if (k < near) { near = k; hit = i; } }
+  if (hit >= 0 && near < t) { t = near; c = ballColor(hit, eye + rd * near, rd, pixel * near); }
+  if (cueOn) {                                                       // the cue is thin: where the ray passes closest to its axis
+    vec3 w = eye - tip; float b = dot(rd, along), d = dot(rd, w), e = dot(along, w), k = 1.0 - b * b;
+    float s = clamp((e - b * d) / max(k, 1e-6), 0.0, LONG), ray = b * s - d; vec3 gap = eye + rd * ray - tip - along * s;
+    float r = mix(0.0055, 0.0145, s / LONG), off = length(gap);
+    if (off < r && ray > 0.02 && ray - r < t) {
+      t = ray; vec3 side = normalize(cross(along, rd)); float v = dot(gap, side) / r;
+      vec3 q = pow(textureLod(stick, vec2(s / LONG, 0.5 + 0.47 * v), 0.0).rgb, vec3(2.2));
+      c = q * (0.42 + 0.35 * exp(-dot(eye + rd * ray - vec3(W, H, 0) * 0.5, eye + rd * ray - vec3(W, H, 0) * 0.5) * 0.5));
+    }
+  }
+  vec4 before = texelFetch(world, ivec2(gl_FragCoord.xy), 0); if (before.a < t) { t = before.a; c = before.rgb; }      // something stands in front
+  if (depth < 0.0) depth = t;
+  return c;
+}
+
+void main() {
+  vec2 grid[4] = vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125));
+  vec3 sum = vec3(0); float pixel = 2.0 * lens.y / size.y;
+  for (int i = zero; i < samples; i++) {
+    vec2 f = gl_FragCoord.xy + (samples == 1 ? vec2(0) : samples == 2 ? grid[i * 2] : grid[i]);
+    vec3 x = trace((2.0 * f / size - 1.0) * lens, pixel);
+    x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    sum += pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
+  vec2 v = gl_FragCoord.xy / size - 0.5;
+  color = vec4(sum / float(samples) * (1.0 - 0.45 * dot(v, v)) + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1);
+  deep = vec4(depth, 0, 0, 1);
+}
