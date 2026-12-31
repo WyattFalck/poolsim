@@ -9,6 +9,8 @@ layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 where_;
 const float W = 2.24, H = 1.12;
 const vec3 WARM = vec3(1.0, 0.8, 0.55), SUN = vec3(0.5505, 0.7865, 0.2800);
+uniform sampler2D stick;
+#include cue
 float speck(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 void main() {
@@ -26,7 +28,10 @@ void main() {
     if (bare) { soft = 1.0; shine = 0.022; rough = 0.52; c = mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, 0.84); } else if (piece == 0) c *= tint;
     if (dot(round_, d) > 0.0) n = -n;                                                              // the back of a sleeve or a lock of hair
     if (dot(n, d) > 0.0) n = normalize(n - 1.02 * dot(n, d) * d);
-  } else if (piece == 3) { float h = distance(at, propA) / distance(propB, propA); c = h < 0.007 ? vec3(0.1, 0.25, 0.4) : h < 0.022 ? vec3(0.7, 0.68, 0.6) : h < 0.50 ? vec3(0.52, 0.34, 0.16) : h < 0.52 ? vec3(0.5, 0.35, 0.1) : vec3(0.09, 0.022, 0.012); shine = 0.06; rough = 0.15; }
+  } else if (piece == 3) {
+    vec3 w = normalize(propB - propA), u = normalize(cross(w, abs(w.z) < 0.98 ? vec3(0, 0, 1) : vec3(1, 0, 0))), v = cross(w, u); Cue q = cueAt(stick, clamp(dot(at - propA, w), 0.0, CUE_LONG), atan(dot(at - propA, v), dot(at - propA, u)) / 6.2831853, n, w, px);
+    c = q.color; n = q.n; shine = 0.06 * q.polish; rough = mix(0.6, 0.18, q.polish);
+  }
   else if (piece == 4) { float h = dot(at - propA, normalize(propB - propA)); c = h > 0.128 ? vec3(0.72, 0.66, 0.52) : h < 0.010 ? vec3(0.25, 0.22, 0.18) : mix(vec3(0.42, 0.17, 0.020), vec3(0.62, 0.30, 0.045), h / 0.13); shine = 0.10; rough = 0.10; }
   else { c = vec3(0.35, 0.33, 0.30); shine = 0.5; rough = 0.2; }
 

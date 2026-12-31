@@ -266,16 +266,16 @@ export class Npc {
     const lie = (drawn: number) => { const b: Vec = [-Math.cos(s.angle), -Math.sin(s.angle), up], tip: Vec = [ball[0] + b[0] * (0.036 + drawn), ball[1] + b[1] * (0.036 + drawn), R + up * drawn]; return shooting(ball, s.angle, tip, [tip[0] + b[0] * PHYS.CUE, tip[1] + b[1] * PHYS.CUE, tip[2] + b[2] * PHYS.CUE], g.mid); };
     const mark = g.world.aimedAt(s.angle, legalTargets(g.state, g.world.balls.filter((b) => b.on).map((b) => b.id))), eye = (p: Pose) => (mark ? gaze(p, [mark.x, mark.y + g.y, R]) : p);
     const over = lie(0), spot = { x: over.x, y: over.y };
-    while (Math.abs(spot.x - g.mid[0]) < 1.30 && Math.abs(spot.y - g.mid[1]) < 0.74) { spot.x -= Math.cos(s.angle) * 0.02; spot.y -= Math.sin(s.angle) * 0.02; }      // stands clear of the rail before leaning over it
+    while (Math.abs(spot.x - g.mid[0]) < 1.26 + 0.38 && Math.abs(spot.y - g.mid[1]) < 0.70 + 0.38) { spot.x -= Math.cos(s.angle) * 0.02; spot.y -= Math.sin(s.angle) * 0.02; }      // stands far enough from the rail for the cue to be upright
     yield* this.walk(spot, "cue", 1.25);
     while (!this.room.hurry && Math.abs(wrap(s.angle - this.dir)) > 0.06) { this.turn(s.angle, 7); this.be("wait", eye(stand(this.x, this.y, this.dir, this.room.time, this.seed, { hold: "cue" }))); yield; }
-    g.phase = "aim"; const aim = between2(2.6, 4.6), t0 = this.room.time, power = 0.07 + 0.16 * Math.min(1, s.speed / 6);
+    g.phase = "aim"; const aim = between2(2.9, 4.9), t0 = this.room.time, power = 0.07 + 0.16 * Math.min(1, s.speed / 6);
     for (let hit = false; ; ) {
-      const t = this.room.time - t0; let drawn = 0.045 * (1 - Math.cos(Math.max(0, t - 0.9) * 4.2)) / 2 * Number(t < aim - 0.7);
+      const t = this.room.time - t0; let drawn = 0.045 * (1 - Math.cos(Math.max(0, t - 1.2) * 4.2)) / 2 * Number(t < aim - 0.7);
       if (t >= aim - 0.7) drawn = power * ease((t - aim + 0.7) / 0.55);
       if (t >= aim) drawn = Math.max(-0.10, power - (t - aim) * Math.max(2.5, s.speed));
       if (!hit && (drawn <= 0 && t > aim)) { hit = true; g.strike(); }
-      this.be("shoot", eye(lie(drawn)), 0.9); if (t > aim + 0.9) break;
+      this.be("shoot", eye(lie(drawn)), 1.2); if (t > aim + 0.9) break;
       yield;
     }
     while ((g.phase as string) === "run" && !this.room.hurry) yield* this.linger(0.2, () => ({ x: g.cue.x, y: g.cue.y + g.y }), { hold: "cue", key: "wait" });

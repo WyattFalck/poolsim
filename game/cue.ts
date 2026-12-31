@@ -44,6 +44,28 @@ export function paintCue(x: CanvasRenderingContext2D, look: CueLook, L: number, 
   part(0.985, 1, "#1c1c1e");
 }
 
+/** The paint of a cue laid out flat, w pixels all the way round it: its colours alone, which are lit where it is drawn. */
+export function cuePaint(look: CueLook, L = 2048, w = 64): HTMLCanvasElement {
+  const c = document.createElement("canvas"), x = c.getContext("2d")!; c.width = L; c.height = w;
+  const part = (t0: number, t1: number, color: string) => { x.fillStyle = color; x.fillRect(t0 * L, 0, (t1 - t0) * L + 1, w); };
+  const grain = (t0: number, t1: number, much: number) => { for (let i = 0; i < 90; i++) { const q = (k: number) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }, long = 0.05 + 0.25 * q(1), at = t0 + (t1 - t0 - long) * q(2); if (at < t0) continue; x.fillStyle = `rgb(${q(3) < 0.7 ? "40 18 6" : "255 236 200"} / ${much * q(4)})`; x.fillRect(at * L, q(5) * w, long * L, 1 + 1.5 * q(6)); } };
+  part(0, 0.008, look.tip); part(0.008, 0.026, "#f4efe0"); part(0.026, 0.53, look.shaft); grain(0.026, 0.53, 0.16); part(0.53, 0.542, look.accent); part(0.542, 0.70, look.butt);
+  if (look.pattern === "points") {
+    for (let i = 0; i < 4; i++) for (const [spread, color] of [[1, look.accent], [0.62, look.butt], [0.34, look.accent]] as const) {      // four spliced points, inlaid
+      const y = (i + 0.5) * w / 4, half = w / 8 * 0.86 * spread; x.fillStyle = color; x.beginPath(); x.moveTo((0.70 - (i % 2 ? 0.13 : 0.15) * (0.4 + 0.6 * spread)) * L, y); x.lineTo(0.70 * L, y - half); x.lineTo(0.70 * L, y + half); x.fill();
+    }
+  } else if (look.pattern === "rings") for (const t of [0.57, 0.585, 0.655, 0.67]) part(t, t + 0.006, look.accent);
+  part(0.89, 0.985, look.butt); if (look.pattern === "rings") for (const t of [0.925, 0.94]) part(t, t + 0.006, look.accent);
+  grain(0.542, 0.70, 0.10); grain(0.89, 0.985, 0.10);
+  part(0.70, 0.71, look.accent); part(0.71, 0.88, look.wrap); part(0.88, 0.89, look.accent); part(0.985, 1, "#1c1c1e");
+  return c;
+}
+/** Put that paint in the texture bound to the active unit. */
+export function loadPaint(gl: WebGL2RenderingContext, look: CueLook) {
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cuePaint(look)); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+}
+
 /** A picture of the cue, lying flat or standing with its tip up. */
 export function cuePicture(look: CueLook, length: number, width: number, upright = false): string {
   const c = document.createElement("canvas"), x = c.getContext("2d")!;

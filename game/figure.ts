@@ -130,7 +130,7 @@ export class Figure {
         const next = n < 2 ? this.rest(S + ["Finger01", "Finger02"][n]) : add(this.rest(S + "Finger02"), sub(this.rest(S + "Finger02"), this.rest(S + "Finger01"))), now = turned(parent, unit(sub(next, this.rest(S + name))));
         const [a, b, c] = ways[n], to = unit(add(add([T[0] * a, T[1] * a, T[2] * a], F, b), P, c)), axis = cross(now, to); put(S + name, size(axis) < 1e-4 ? [parent[0], parent[1], parent[2]] : after(spin(axis, Math.atan2(size(axis), dot(now, to))), [parent[0], parent[1], parent[2]]));
       }
-      if (right && p.hold !== "none" && grip) held = p.hold === "cue" ? { kind: "cue", a: p.cue[0], b: p.cue[1] } : p.hold === "glass" ? { kind: "glass", a: add(at, grip, -GLASS.foot), b: add(at, grip, GLASS.top) } : { kind: "dart", a: add(at, grip, -0.10), b: add(at, grip, 0.05) };
+      if (right && p.hold !== "none" && grip && !p.drawn) held = p.hold === "cue" ? { kind: "cue", a: p.cue[0], b: p.cue[1] } : p.hold === "glass" ? { kind: "glass", a: add(at, grip, -GLASS.foot), b: add(at, grip, GLASS.top) } : { kind: "dart", a: add(at, grip, -0.10), b: add(at, grip, 0.05) };
     }
 
     for (const right of [false, true]) {
