@@ -14,7 +14,7 @@ import { PHYS, World, rack, rackFor, type Ball } from "./physics";
 import { BallPainter, TableView, type Guide } from "./render";
 import { TARGET, groupOf, judge, legalTargets, newState, tidy, type Kind, type Group, type Hand } from "./rules";
 import { setSurface, type TableStyle } from "./tables";
-import { recordGame, recordShot } from "./stats";
+import { LONGER, longer, recordGame, recordShot } from "./stats";
 import { loadLook, loadStats, saveStats } from "./storage";
 
 type Mode = "menu" | "computer" | "two" | "practice";
@@ -36,7 +36,7 @@ const look = loadLook(), stats = loadStats();
 let gameSeconds = 0, unsaved = 0;
 let thinker: ReturnType<typeof planShot> | null = null;
 let planned: (Shot & { at: number; routine: Routine }) | null = null;
-if (import.meta.env.DEV) Object.assign(window, { poolGame: game, poolView: view, poolRoom: () => room(), poolBreak: () => { takeBreak(); return away; } });   // for the console
+if (import.meta.env.DEV) Object.assign(window, { poolGame: game, poolView: view, poolStats: stats, poolRoom: () => room(), poolBreak: () => { takeBreak(); return away; } });   // for the console
 
 const speedOf = (p: number) => 0.15 + (V_MAX - 0.15) * Math.pow(p, 1.7);
 const powerOf = (v: number) => Math.pow(Math.max(0, (v - 0.15) / (V_MAX - 0.15)), 1 / 1.7);
@@ -261,7 +261,7 @@ function settle() {
     game.phase = 'over'; hud();
     const you = game.mode === 'computer' && r.winner === 0;
     $('over-title').textContent = you ? 'You win' : `${game.names[r.winner]} wins`;
-    $('over-text').textContent = r.text + (r.winner === was.turn ? '' : ` (${game.names[was.turn]})`);
+    $('over-text').textContent = r.text + (r.winner === was.turn ? '' : ` (${game.names[was.turn]})`) + (you && stats.streak % LONGER === 0 ? `. ${stats.streak} wins in a row, so your aiming line is now longer!` : '');
     $('over').hidden = false; $('again').focus();
     return;
   }
@@ -350,7 +350,7 @@ function frame(now: number) {
   let guide: Guide | null = null;
   if (show && game.phase !== 'think') {
     const g = lift > 0.05 ? jumpGuide() : game.world.trace(game.aim), c = cueBall();
-    guide = { ...g, angle: game.aim, from: c, legal: game.mode === 'practice' || (g.ball !== null && legalTargets(game.state, ids()).includes(g.ball.id)) };
+    guide = { ...g, angle: game.aim, from: c, longer: game.mode === 'two' ? 0 : longer(stats), legal: game.mode === 'practice' || (g.ball !== null && legalTargets(game.state, ids()).includes(g.ball.id)) };
   }
   if (['aim', 'menu'].includes(game.phase)) view.eye.work(5);
   view.eye.move(dt, cueBall(), game.aim, !computer() && !placing && ['aim', 'pull', 'strike'].includes(game.phase), innerWidth / innerHeight, watchFrom(), standBack(), lift);

@@ -9,6 +9,18 @@ export const CUES: Record<string, CueLook> = {
   Emerald: { shaft: "#e9cf9e", butt: "#0f4a33", wrap: "#efe6d2", accent: "#e8c56a", tip: "#2f8f63", pattern: "points" },
   Royal: { shaft: "#ecd6ab", butt: "#43185e", wrap: "#19121f", accent: "#ffd166", tip: "#7a45a8", pattern: "rings" },
   Ivory: { shaft: "#f0dfba", butt: "#efe8d8", wrap: "#6b4a2c", accent: "#1c1c1f", tip: "#5a9fd0", pattern: "points" },
+  Walnut: { shaft: "#e2bf88", butt: "#4a2a16", wrap: "#1d1511", accent: "#d8b27a", tip: "#5a9fd0", pattern: "points" },
+  Rosewood: { shaft: "#e8cb98", butt: "#5a1a1c", wrap: "#e9dcc4", accent: "#c98f5a", tip: "#2f8f63", pattern: "rings" },
+  Sapphire: { shaft: "#e6d6b4", butt: "#0f3fa8", wrap: "#dfe6f2", accent: "#f4f7ff", tip: "#2a6fd6", pattern: "points" },
+  Crimson: { shaft: "#1c1c20", butt: "#a3101c", wrap: "#141416", accent: "#f2f2f2", tip: "#c9372c", pattern: "rings" },
+  Midas: { shaft: "#f0d9a2", butt: "#a8781c", wrap: "#2a1d0c", accent: "#fff0b8", tip: "#2b2b2e", pattern: "points" },
+  Copper: { shaft: "#dcb98a", butt: "#8a4a26", wrap: "#1b2a2c", accent: "#3fb0a0", tip: "#3b7fc4", pattern: "rings" },
+  Arctic: { shaft: "#f2f4f6", butt: "#a9d3ea", wrap: "#f4f8fb", accent: "#2d6f9c", tip: "#5a9fd0", pattern: "rings" },
+  Viper: { shaft: "#16181a", butt: "#143c1c", wrap: "#0c0f0c", accent: "#7dff3a", tip: "#2f8f63", pattern: "points" },
+  Sunset: { shaft: "#efd2a0", butt: "#d9531e", wrap: "#3a1238", accent: "#ffc93c", tip: "#c9372c", pattern: "points" },
+  Blossom: { shaft: "#f6e6d6", butt: "#e58fb0", wrap: "#fff3f6", accent: "#b03a68", tip: "#e58fb0", pattern: "points" },
+  Toxic: { shaft: "#23262a", butt: "#5b1f8a", wrap: "#15171a", accent: "#c6ff2e", tip: "#7a45a8", pattern: "rings" },
+  Ghost: { shaft: "#f4f1ea", butt: "#d9dadd", wrap: "#8d9299", accent: "#ffffff", tip: "#9aa0a8", pattern: "plain" },
 };
 export const PATTERNS: Pattern[] = ["points", "rings", "plain"];
 

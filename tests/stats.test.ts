@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShotEvent } from "../game/physics";
 import { judge, type State } from "../game/rules";
-import { duration, emptyStats, percent, recordGame, recordShot } from "../game/stats";
+import { duration, emptyStats, longer, percent, recordGame, recordShot } from "../game/stats";
 
 const hit = (b: number): ShotEvent => ({ type: "ball", a: 0, b, v: 1, x: 0, y: 0 });
 const pot = (a: number, pocket = 0): ShotEvent => ({ type: "pot", a, pocket, v: 1, x: 0, y: 0, vx: 0, vy: 0 });
@@ -20,6 +20,11 @@ describe("stats", () => {
     const s = emptyStats();
     recordGame(s, "easy", true, 300); recordGame(s, "hard", true, 200); recordGame(s, "hard", false, 50);
     expect(s).toMatchObject({ streak: 0, bestStreak: 2, fastestWin: 200, levels: { easy: { won: 1, lost: 0 }, hard: { won: 1, lost: 1 } } });
+  });
+
+  it("lengthens the aiming line for every 5 wins in a row, until a loss", () => {
+    const s = emptyStats(), seen: number[] = []; for (let i = 0; i < 16; i++) { recordGame(s, "easy", true, 300); seen.push(longer(s)); }
+    expect(seen).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3]); recordGame(s, "easy", false, 300); expect(longer(s)).toBe(0);
   });
 
   it("formats figures", () => {
