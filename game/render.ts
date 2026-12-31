@@ -20,7 +20,7 @@ interface Sprite { ctx: Context; m: number[]; r: number; x: number; y: number }
 export interface Guide { x: number; y: number; ball: Ball | null; angle: number; from: { x: number; y: number }; legal: boolean }
 export interface Scene {
   guest?: Person | null;                   // the opponent
-  others: Person[]; darts: [number, number, number][]; beads: Bead[];         // everyone else, and the balls on the other tables
+  others: Person[]; darts: [number, number, number][]; leaning: [[number, number, number], [number, number, number]] | null; beads: Bead[];         // everyone else, and the balls on the other tables
   balls: Ball[]; cue: { angle: number; pull: number; look: CueLook; side: number; top: number; lift?: number; from?: { x: number; y: number } } | null; guide: Guide | null; hand: boolean; time: number;
   call: { pocket: number | null } | null;      // set while a pocket has to be called
   numbers: number;                             // how strongly each ball's number floats over it, 0 to 1

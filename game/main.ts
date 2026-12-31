@@ -1,5 +1,6 @@
 /* Game flow, input and HUD. */
 import { aimOffset, drawBack, planAim, type Routine } from "./aim";
+import { BREAKS, Break } from "./breaks";
 import { planShot, type Level, type Shot } from "./ai";
 import { Audio } from "./audio";
 import barPicture from "./assets/bar.jpg";
@@ -35,7 +36,7 @@ const look = loadLook(), stats = loadStats();
 let gameSeconds = 0, unsaved = 0;
 let thinker: ReturnType<typeof planShot> | null = null;
 let planned: (Shot & { at: number; routine: Routine }) | null = null;
-if (import.meta.env.DEV) Object.assign(window, { poolGame: game, poolView: view, poolRoom: () => room() });   // for the console
+if (import.meta.env.DEV) Object.assign(window, { poolGame: game, poolView: view, poolRoom: () => room(), poolBreak: () => { takeBreak(); return away; } });   // for the console
 
 const speedOf = (p: number) => 0.15 + (V_MAX - 0.15) * Math.pow(p, 1.7);
 const powerOf = (v: number) => Math.pow(Math.max(0, (v - 0.15) / (V_MAX - 0.15)), 1 / 1.7);
@@ -123,6 +124,8 @@ const theirShot = () => computer() && ['think', 'strike', 'run'].includes(game.p
 const opponent = new Opponent();
 let mood = 0, moodAt = -9;                                    // how they feel about the last shot
 let waited = false;                                           // whether they have picked a place to watch this turn from
+let away: Break | null = null, outings = 0;                   // what they are doing while you keep potting, and how often this game
+let decided: Shot | null = null;                              // their next shot, kept until they are back at the table
 let mark: Ball | null = null;                                 // the ball they are playing at
 let theirs: Shot3 | null = null, theirPose: Pose | null = null;
 /** Their next or latest shot, with the cue as it lies now. */
@@ -132,6 +135,11 @@ function shotOf(angle: number, aim: number, pull: number): Shot3 {
 }
 function moveOpponent(dt: number, pull: number) {
   if (game.mode !== 'computer') { theirPose = null; return; }
+  if (away) {
+    if (computer()) away.wanted = true; if ($('menu').hidden) away.update();
+    theirs = null; theirPose = react(away.who.pose, mood, clock - moodAt); if (!away.done) return;
+    opponent.rejoin(away.who); endBreak(); waited = false; return;
+  }
   let down = false, wait = opponent.where;
   if (computer() && planned && (game.phase === 'think' || game.phase === 'strike')) { theirs = shotOf(planned.angle, game.aim, pull); down = Math.abs(wrap(game.aim - planned.angle)) < 0.12; }
   else if (computer() && game.phase === 'run') down = clock - hitAt < 1;
@@ -144,6 +152,12 @@ function moveOpponent(dt: number, pull: number) {
   if (theirs && mark) theirs.target = [mark.x, mark.y, PHYS.R];
   const pose = opponent.update(dt, clock, theirs, down, wait, lead); theirPose = react(pose, mood * (1 - opponent.eyeing), clock - moodAt);
 }
+/** You go on: they find something to do meanwhile, a seat and a drink first. */
+function takeBreak() {
+  if (away || !theirPose) return; const all = BREAKS[look.table], n = outings++, kind = all[n % all.length], here = room();
+  away = new Break(here, kind, { x: opponent.x, y: opponent.y, dir: opponent.dir, pose: theirPose }, OPPONENT[look.table]); here.guest = away.who;
+}
+function endBreak() { if (!away) return; away.cancel(); away.room.guest = null; away = null; }
 /** The cue on the table is theirs once they are down on the shot; until then they carry it. */
 const settled = () => opponent.low > 0.97;
 const guest = (cueShown: boolean): Person | null => theirPose && game.phase !== 'menu' ? { pose: cueShown && computer() ? { ...theirPose, hold: 'none' } : theirPose, outfit: OPPONENT[look.table], light: [W / 2, H / 2, 1.3, 1.5], seed: 4, blink: blinking(clock, 4), face: expression(theirPose, clock, 4, mood, clock - moodAt) } : null;
@@ -152,7 +166,7 @@ function start(mode: Mode, level = game.level, which: Kind = look.game) {
   game.mode = mode; game.level = level; started = true; gameSeconds = 0; stats.run = 0;
   game.names = mode === 'two' ? ['Player 1', 'Player 2'] : ['You', 'Computer'];
   game.state = newState(0, which); useBalls(); $('menu').hidden = $('over').hidden = true;
-  newRack(); theirs = null; mood = 0; waited = false; opponent.place(Opponent.waiting({ x: -0.4, y: H / 2, aim: 0 }, 0, true)); beginTurn(); view.eye.on = false;
+  endBreak(); outings = 0; decided = null; newRack(); theirs = null; mood = 0; waited = false; opponent.place(Opponent.waiting({ x: -0.4, y: H / 2, aim: 0 }, 0, true)); beginTurn(); view.eye.on = false;
   toast(mode === 'practice' ? 'Practice table' : 'Break',
     which !== 'eight' && mode !== 'practice' ? HOW[which] : callRules()?.bankEight ? 'After this, call every pocket, and bank the 8 ball to win' : callRules() ? 'After this, call a pocket for every shot'
       : HOW.eight);
@@ -179,7 +193,7 @@ function beginTurn() {
   const c = cueBall(), near = legalTargets(game.state, ids()).map(i => game.world.ball(i))
     .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
   if (near) game.aim = Math.atan2(near.y - c.y, near.x - c.x);
-  if (computer()) { game.phase = 'think'; thinker = planShot(game.world, game.state, game.level, game.hand, callRules()); planned = null; }
+  if (computer()) { game.phase = 'think'; thinker = planShot(game.world, game.state, game.level, game.hand, callRules()); planned = decided = null; }
   else game.phase = 'aim';
   hud();
 }
@@ -252,6 +266,7 @@ function settle() {
     return;
   }
   game.hand = tidy(game.world, r);
+  if (game.mode === 'computer' && was.turn === 0 && r.state.turn === 0) takeBreak();
   if (r.rerack) newRack();
   const stuck = !r.rerack && bankNow() && game.world.inJaws(8);     // nobody could ever bank it from there
   if (stuck) game.world.spot(8);
@@ -271,9 +286,10 @@ function think() {
   if (!planned) {
     const t = performance.now();
     while (performance.now() - t < 10) {
-      const r = thinker!.next();
-      if (r.done) {
-        const s = r.value, c = cueBall();
+      if (!decided) { const r = thinker!.next(); if (r.done) decided = r.value; }
+      if (decided && away) return;                           // they are on their way back
+      if (decided) {
+        const s = decided, c = cueBall();
         if (game.hand) { c.x = s.x; c.y = s.y; }
         // Now and then it considers another of its balls first.
         const others = legalTargets(game.state, ids()).map(i => wrap(Math.atan2(game.world.ball(i).y - c.y, game.world.ball(i).x - c.x) - s.angle)).filter(a => Math.abs(a) > 0.15);
@@ -341,7 +357,7 @@ function frame(now: number) {
   view.eye.hit = struck && game.phase === 'run' ? { x: struck.x, y: struck.y, angle: struck.angle, power: struck.power, ago: clock - hitAt } : null;
   view.draw({ balls: game.world.balls, cue: followThrough() ?? (show ? { angle: game.aim, pull, look: computer() ? CUES.House : look.cue, ...game.spin, lift } : null), guide, hand: game.hand !== null && myTurn(), time: clock,
     call: calling() && !['run', 'over', 'menu'].includes(game.phase) ? { pocket: game.call } : null,
-    numbers: numbersShown(), guest: guest(show), others: here.people(), darts: here.darts(), beads: here.games.flatMap(g => g.world.balls.filter(b => b.on).map(ball => ({ ball, y: g.y }))) }, dt);
+    numbers: numbersShown(), guest: guest(show), others: here.people(), darts: here.darts(), leaning: away?.cue ?? null, beads: here.games.flatMap(g => g.world.balls.filter(b => b.on).map(ball => ({ ball, y: g.y }))) }, dt);
   requestAnimationFrame(frame);
 }
 

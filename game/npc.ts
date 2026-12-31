@@ -11,8 +11,9 @@ import { judge, legalTargets, newState, tidy, type Hand, type Kind } from "./rul
 import { BOARD, LANES, ORDER_SEATS as BAR_SEATS, PUBS, PUB_SEATS, SIDE_TABLES, type Spot } from "./rooms";
 import type { TableStyle } from "./tables";
 
-const { W, H, R, DT } = PHYS, MID = { x: W / 2, y: H / 2 };
-type Task = Generator<void, void, void>;
+const { W, H, R, DT } = PHYS;
+export const MID = { x: W / 2, y: H / 2 };
+export type Task = Generator<void, void, void>;
 const between2 = (a: number, b: number) => a + (b - a) * Math.random();
 const pick = <T>(of: readonly T[]): T => of[Math.floor(Math.random() * of.length)];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -57,6 +58,14 @@ export function route(a: Spot, b: Spot): Spot[] {
   const out: Spot[] = []; let at = a;                                   // cut the corners that can be cut
   for (let i = 0; i < all.length; ) { let j = i; for (let k = all.length - 1; k > i; k--) if (clear(at, all[k])) { j = k; break; } out.push(all[j]); at = all[j]; i = j + 1; }
   return out;
+}
+
+/** The same where only the player's own table is in the way. */
+export function around(a: Spot, b: Spot): Spot[] {
+  const free = (p: Spot, q: Spot) => { for (let i = 0; i <= 40; i++) if (inside({ x: p.x + (q.x - p.x) * i / 40, y: p.y + (q.y - p.y) * i / 40 }, MID.x, MID.y, 1.75, 1.2)) return false; return true; };
+  if (free(a, b)) return [b]; const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ({ x: MID.x + 2.0 * x, y: MID.y + 1.45 * y }));
+  const ways = c.flatMap((p, i) => [[p, b], [p, c[(i + 1) % 4], b], [p, c[(i + 3) % 4], b], [p, c[(i + 1) % 4], c[(i + 2) % 4], b]]).filter((w) => [a, ...w].every((p, i, all) => !i || free(all[i - 1], p)));
+  const long = (w: Spot[]) => [a, ...w].reduce((s, p, i, all) => s + (i ? gap(all[i - 1], p) : 0), 0); return ways.sort((p, q) => long(p) - long(q))[0] ?? [b];
 }
 
 /* A game of pool at another table ------------------------------------ */
@@ -119,7 +128,7 @@ export class Npc {
   /** Take up a pose. A new key means a new thing to do, and the body moves into it over `took` seconds. */
   be(key: string, pose: Pose, took = 0.5) {
     if (key !== this.key) { this.from = this.room.hurry ? null : this.pose; this.key = key; this.mixed = 0; this.took = took; }
-    this.pose = this.from && this.mixed < 1 ? between(this.from, pose, ease(this.mixed)) : pose;
+    this.pose = this.from && this.mixed < 1 ? between(this.from, pose, Math.max(1e-6, ease(this.mixed))) : pose;       // what they hold changes at once
   }
   person(): Person {
     const ago = this.room.time - this.moodAt, p = react(this.pose, this.mood, ago), all = this.room.lamps.map((l) => ({ l, w: l[3] / (0.3 + (l[0] - p.x) ** 2 + (l[1] - p.y) ** 2) })).sort((a, b) => b.w - a.w);
@@ -129,28 +138,28 @@ export class Npc {
   private get holding() { return this.glass > 0 ? "glass" as const : "none" as const; }
 
   /** Walk there; the hands carry whatever `hold` says. */
-  *walk(to: Spot, hold: Pose["hold"] = this.holding, speed = 1.15): Task {
+  *walk(to: Spot, hold: Pose["hold"] = this.holding, speed = 1.15, until?: () => boolean): Task {
     if (this.room.hurry) { this.x = to.x; this.y = to.y; return; }
-    const path = route(this, to);
-    for (let i = 0; i < path.length; ) {
+    const path = this.room.place === "blue" ? route(this, to) : around(this, to);
+    for (let i = 0; i < path.length && !until?.(); ) {
       const dt = this.room.dt, goal = path[i], far = gap(this, goal), last = i === path.length - 1;
       if (far < (last ? 0.03 : 0.12)) { i++; continue; }
       let way = toward(this, goal), slow = 1;
-      for (const o of this.room.npcs) if (o !== this) {                   // step round people, and let them by
+      for (const o of this.room.all) if (o !== this) {                   // step round people, and let them by
         const d = gap(this, o), side = wrap(toward(this, o) - way); if (d < 0.75 && Math.abs(side) < 1.1) { way += (side > 0 ? -1 : 1) * 0.9 * (1 - d / 0.75); slow = Math.min(slow, Math.max(0.35, d / 0.75)); }
       }
       const want = speed * slow * (last ? Math.min(1, far / 0.35 + 0.15) : 1);
       this.pace += (want - this.pace) * (1 - Math.exp(-dt * 6)); const go = Math.min(far, this.pace * dt);
       const next = { x: this.x + Math.cos(way) * go, y: this.y + Math.sin(way) * go };
       if (inTable(next) && !inTable(this)) { if (!inTable({ x: next.x, y: this.y })) this.x = next.x; else if (!inTable({ x: this.x, y: next.y })) this.y = next.y; }      // along the edge
-      else if (far > 0.5 && blocked(next) && !blocked(this)) { this.x += (goal.x - this.x) / far * go; this.y += (goal.y - this.y) / far * go; } else Object.assign(this, next);
+      else if (this.room.place === "blue" && far > 0.5 && blocked(next) && !blocked(this)) { this.x += (goal.x - this.x) / far * go; this.y += (goal.y - this.y) / far * go; } else Object.assign(this, next);
       this.turn(way, 7); this.step += go * 4.2;
       const p = stand(this.x, this.y, this.dir, this.room.time, this.seed, { hold }); stride(p, this.step, Math.min(1, this.pace / 0.8)); this.be("walk", p, 0.3);
       yield;
     }
     this.pace = 0;
   }
-  private turn(to: number, rate: number) { this.dir += wrap(to - this.dir) * (this.room.hurry ? 1 : 1 - Math.exp(-this.room.dt * rate)); }
+  turn(to: number, rate: number) { this.dir += wrap(to - this.dir) * (this.room.hurry ? 1 : 1 - Math.exp(-this.room.dt * rate)); }
   /** Stand about for a while, facing something. */
   *linger(seconds: number, face: Spot | (() => Spot), e: { talk?: boolean; hold?: Pose["hold"]; key?: string; until?: () => boolean } = {}): Task {
     for (const end = this.room.time + seconds; this.room.time < end && !e.until?.(); ) {
@@ -304,6 +313,9 @@ export class Room {
   }
   /** Every dart in the air or in a board, by its point. */
   darts(): Vec[] { return [...this.stuck.flat(), ...this.npcs.flatMap((n) => (n.dart ? [n.dart] : []))]; }
+  /** The opponent, when away from the table. */
+  guest: Npc | null = null;
+  get all(): Npc[] { return this.guest ? [...this.npcs, this.guest] : this.npcs; }
   people(): Person[] { return this.npcs.map((n) => n.person()); }
 
   private bar() {

@@ -40,6 +40,7 @@ export interface Pose {
   hold: "none" | "cue" | "glass" | "dart";
   sip?: number;                                // how far the glass is raised to the mouth and tipped, 0 to 1
   cue: [Vec, Vec];                             // tip and butt
+  yawn?: number;                               // 0 to 1
   talk?: number;                               // how much they are chatting, 0 to 1
 }
 export type Lamp = [number, number, number, number];      // where, and how bright
@@ -142,6 +143,27 @@ export function sit(x: number, y: number, dir: number, t: number, seed: number, 
   return { ...p, sip, flat: 1, drop: -0.02, bend: mix(0.20, 0.08, sip), hands: [at(0.46, -0.14, TOP + 0.018), at(0.46, 0.14, TOP + GLASS.foot)], feet: [at(0.30, -0.12, 0.34), at(0.30, 0.12, 0.34)],
     look: [Math.cos(dir + drift(t * 0.4, seed) * 0.8), Math.sin(dir + drift(t * 0.4, seed) * 0.8), -0.05] };
 }
+/** Sitting on something `high` metres off the floor with nothing in front: a glass resting on the thigh, or the cue upright in one hand. */
+export function perch(x: number, y: number, dir: number, t: number, seed: number, high: number, hold: "glass" | "cue"): Pose {
+  const p = stand(x, y, dir, t, seed, { hold }), at = (f: number, s: number, z: number) => local(x, y, dir, f, s, z), hip = high + 0.087, low = high < 0.6, lap = hip + 0.10, turn = drift(t * 0.4, seed) * 0.45, tap = Math.max(0, Math.sin(t * 7)) * 0.02 * Number(drift(t * 0.15, seed + 60) > 0.1);
+  const cue: [Vec, Vec] = [at(0.42, 0.30, 1.49), at(0.52, 0.30, 0.02)], sip = p.sip ?? 0;
+  return { ...p, sip, drop: 0.925 - hip, bend: mix(low ? 0.10 : 0.16, 0.04, sip), hands: [at(0.30, -0.15, lap + 0.03), hold === "cue" ? blend(cue[0], cue[1], 0.42) : at(0.33, 0.14, lap + 0.05)], cue,
+    feet: low ? [at(0.44, -0.14, 0.075), at(0.40, 0.13, 0.075 + tap)] : [at(0.32, -0.12, 0.34), at(0.30, 0.12, 0.34 + tap)], look: [Math.cos(dir + turn), Math.sin(dir + turn), -0.14] };
+}
+/** Small things people do while they stand with a cue. */
+export const FIDGETS = ["rest", "sight", "scratch", "watch", "stretch", "yawn"] as const;
+export type Fidget = typeof FIDGETS[number];
+export function fidget(p: Pose, what: Fidget, much: number, t: number): Pose {
+  if (much <= 0) return p; const at = (f: number, s: number, z: number) => local(p.x, p.y, p.dir, f, s, z), c = Math.cos(p.dir), s = Math.sin(p.dir), q: Pose = { ...p, cue: [...p.cue], hands: [...p.hands] };
+  const face = (side: number, up: number) => { q.look = [c - s * side, s + c * side, up]; }, hold = (tip: Vec, butt: Vec, k: number) => { q.cue = [tip, butt]; q.hands[1] = blend(tip, butt, k); };
+  if (what === "rest") { hold(at(0.27, 0.05, 1.49), at(0.36, 0.05, 0.02), 0.26); q.hands[0] = at(0.29, -0.01, 1.24); q.bend = 0.13; q.drop = 0.03; }                       // both hands on it
+  else if (what === "sight") { hold(at(1.28, 0.02, 1.50), at(-0.18, 0.13, 1.63), 0.66); q.hands[0] = at(0.62, 0.05, 1.53); face(-0.02, -0.07); }                        // is it straight?
+  else if (what === "scratch") { q.hands[0] = at(-0.01, -0.12 + 0.012 * Math.sin(t * 14), 1.70 + 0.012 * Math.cos(t * 14)); face(0.10, -0.12); }
+  else if (what === "watch") { q.hands[0] = at(0.30, 0.03, 1.20); face(-0.02, -0.75); q.bend = 0.10; }
+  else if (what === "stretch") { q.hands[0] = at(-0.10, -0.19, 1.03); q.bend = -0.14; q.twist = 0.32 * Math.sin(t * 1.5); q.tilt = 0; face(0.25 * Math.sin(t * 1.5), 0.22); }
+  else { q.hands[0] = at(0.17, -0.01, 1.52); q.yawn = much; face(0, 0.16); }
+  return { ...between(p, q, much), yawn: q.yawn };
+}
 /** Where three darts land, from the middle of the board: across and up. */
 export const AIMS: [number, number][] = [0, 1, 2].map((n) => [0.06 * Math.sin(n * 2.4), 0.05 * Math.cos(n * 1.9)]);
 /** Throwing three darts, then pausing. dart: the point of the one in the air; landed: how many are in the board. */
@@ -230,7 +252,8 @@ export function nearestOnWalkway(x: number, y: number): number {
   return best;
 }
 const shortWay = (from: number, to: number) => { let d = (((to - from) % ROUND) + ROUND) % ROUND; if (d > ROUND / 2) d -= ROUND; return d; };
-const PACE = 2.0, ASIDE = 0.45;
+const PACE = 2.0;
+export const ASIDE = 0.45;
 
 /** Turn the face to a place in the room, as far as a neck goes. much: 0 leaves it alone. */
 export function gaze(p: Pose, at: Vec, much = 1): Pose {
@@ -250,9 +273,14 @@ export class Opponent {
   /** How far back from the table they stand. */
   /** How much they are looking at the ball they are playing at, 0 to 1, and where it is. */
   eyeing = 0; private target: Vec | null = null;
+  private still = 0; private pause = 5; private what: Fidget = "rest"; private much = 0;
+  private from: Pose | null = null; private mixed = 1;
   private out = 0; private step = 0; private speed = 0; private at: Pose | null = null;
   constructor() { this.place(nearestOnWalkway(W / 2, 3)); }
   place(s: number) { this.where = this.goal = s; this.out = ASIDE; Object.assign(this, walkway(s, ASIDE)); this.low = 0; }
+
+  /** Take over from where a break ended. */
+  rejoin(from: { x: number; y: number; dir: number; pose: Pose }) { this.place(nearestOnWalkway(from.x, from.y)); this.x = from.x; this.y = from.y; this.dir = from.dir; this.from = from.pose; this.mixed = 0; this.speed = 0; this.still = this.much = 0; }
 
   /** Seconds to get to a shot and settle over it. */
   timeTo(shot: Shot3): number {
@@ -288,11 +316,17 @@ export class Opponent {
     this.low = clamp(this.low + (over && down && close && Math.abs(this.speed) < 0.6 ? dt / 0.75 : -dt / 0.6));
     const pose = stand(this.x, this.y, this.dir, t, 4, { hold: "cue", look: moving > 0.35 ? 0 : wrap(facing - this.dir) * 0.6 });
     stride(pose, this.step, moving);
+    // Left standing for a while, they do one small thing or another.
+    this.still = moving < 0.1 && !over && this.low <= 0 ? this.still + dt : 0; if (this.still <= 0) this.pause = 3 + 4 * Math.random();
+    if (this.still > this.pause + 4.2) { this.still = 0.001; this.pause = 4 + 7 * Math.random(); } else if (this.still > this.pause && this.much <= 0) { const other = FIDGETS.filter((k) => k !== this.what); this.what = other[Math.floor(Math.random() * other.length)]; }
+    this.much = clamp(this.much + (this.still > this.pause ? dt : -dt) / 0.7);
     if (over) this.at = over;
     // From when they stand to the shot until they get up again, they watch the ball they are playing at.
     const watching = !!shot?.target && (close || this.low > 0); this.eyeing = clamp(this.eyeing + (watching ? dt : -dt) / 0.45);
     if (shot?.target) this.target = this.target && this.eyeing > 0.05 ? blend(this.target, shot.target, 1 - Math.exp(-dt * 14)) : shot.target;
-    const now = this.at && this.low > 0 ? between(pose, this.at, ease(this.low)) : pose; return this.target ? gaze(now, this.target, ease(this.eyeing)) : now;
+    let now = this.at && this.low > 0 ? between(pose, this.at, ease(this.low)) : fidget(pose, this.what, ease(this.much), t);
+    if (this.mixed < 1 && this.from) { this.mixed = Math.min(1, this.mixed + dt / 0.5); now = between(this.from, now, ease(this.mixed)); }
+    return this.target ? gaze(now, this.target, ease(this.eyeing)) : now;
   }
 }
 
@@ -330,8 +364,8 @@ export function expression(p: Pose, t: number, seed: number, mood = 0, ago = 9):
   const felt = mood * ease(ago / 0.35) * ease((LASTS - ago) / 1.5) * (1 - busy), idle = (1 - busy) * (1 - sip), talk = (p.talk ?? 0) * idle * ease(drift(t * 0.9, seed + 11) * 1.4 + 0.75);
   const say = Math.max(0, 0.45 + 0.55 * Math.sin(t * 11 + seed) * Math.sin(t * 6.3 + seed * 2)), now = (rate: number, n: number, over: number) => ease((drift(t * rate, seed + n) - over) / 0.35);
   return {
-    squint: clamp(0.80 * aim + 0.55 * dart + 0.35 * sip + 0.25 * Math.max(0, felt)), wink: Math.max(dart, aim * (seed % 3 === 1 ? 0.55 : 0)), frown: clamp(0.65 * aim + 0.45 * dart + 0.8 * Math.max(0, -felt) + 0.45 * idle * now(0.31, 21, 0.40)),
+    squint: clamp(0.80 * aim + 0.8 * (p.yawn ?? 0) + 0.55 * dart + 0.35 * sip + 0.25 * Math.max(0, felt)), wink: Math.max(dart, aim * (seed % 3 === 1 ? 0.55 : 0)), frown: clamp(0.65 * aim + 0.45 * dart + 0.8 * Math.max(0, -felt) + 0.45 * idle * now(0.31, 21, 0.40)),
     raise: clamp(0.55 * talk * now(0.8, 31, 0.1) + 0.75 * idle * now(0.23, 41, 0.45) + 0.35 * Math.max(0, felt)), smile: clamp(0.95 * Math.max(0, felt) + 0.65 * idle * now(0.27, 51, 0.20) + 0.25 * talk), grim: clamp(0.9 * Math.max(0, -felt)),
-    open: clamp(0.55 * talk * say + 0.40 * sip + 0.15 * Math.max(0, felt)), purse: clamp(0.25 * aim + 0.45 * dart + 0.45 * sip),
+    open: clamp(0.95 * (p.yawn ?? 0) + 0.55 * talk * say + 0.40 * sip + 0.15 * Math.max(0, felt)), purse: clamp(0.25 * aim + 0.45 * dart + 0.45 * sip),
   };
 }

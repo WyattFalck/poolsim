@@ -319,7 +319,7 @@ export class EyeView {
     const film = this.detail > 0 && this.finish_ && this.scenery && this.ready(this.finish_) && this.ready(this.folk) ? this.finish_ : null, step = wobble(film?.turn ?? 0);
     this.cam.shift = film ? [2 * step[0] / cw * this.cam.lens[0], 2 * step[1] / ch * this.cam.lens[1]] : [0, 0]; const samples = film ? Math.min(2, this.samples) : this.samples;
     const feet = [scene.guest, ...scene.others].flatMap((p) => p ? p.pose.feet.flatMap((v) => [v[0], v[1], v[2] + 0.725, 0]) : []);
-    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, scene.darts, Math.max(1, this.samples));
+    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, scene.darts, scene.leaning, Math.max(1, this.samples));
     const stage = film ? null : this.staged(gl, cw, ch), first = film?.sheet("stage", cw, ch, [gl.RGBA16F, gl.R32F]);
     if (first) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, first.f); }
     gl.useProgram(this.main.p); gl.viewport(0, 0, cw, ch);
