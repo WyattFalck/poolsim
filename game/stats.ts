@@ -39,9 +39,10 @@ export function recordGame(s: Stats, level: Level, won: boolean, seconds: number
   s.run = 0;
 }
 
-/** How many times winning has lengthened your aiming line: once for every 5 games won in a row. Losing one takes it back to the start. */
+/** How many times winning has lengthened your aiming line: once for every 5 games won against the computer. Losing does not shorten it. */
 export const LONGER = 5;
-export const longer = (s: Stats) => Math.floor(s.streak / LONGER);
+export const wins = (s: Stats) => Object.values(s.levels).reduce((n, l) => n + l.won, 0);
+export const longer = (s: Stats) => Math.floor(wins(s) / LONGER);
 
 /** Whole percent, or null with nothing to divide by. */
 export const percent = (part: number, whole: number) => (whole ? Math.round((100 * part) / whole) : null);
