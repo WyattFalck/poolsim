@@ -14,7 +14,7 @@ uses a plainer font.
 - Play the computer on easy, medium or hard, a friend on the same computer, or practise alone
 - Three tables: a bar, a tournament arena, and a frozen lake where the balls slide
 - Twelve ball sets, 18 cues or one you design, and a record of your wins
-- Every 5 wins in a row against the computer lengthen your aiming line, until you lose
+- Every 5 wins against the computer lengthen your aiming line
 
 | Control | What it does |
 |---|---|

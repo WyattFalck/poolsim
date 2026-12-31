@@ -22,9 +22,9 @@ describe("stats", () => {
     expect(s).toMatchObject({ streak: 0, bestStreak: 2, fastestWin: 200, levels: { easy: { won: 1, lost: 0 }, hard: { won: 1, lost: 1 } } });
   });
 
-  it("lengthens the aiming line for every 5 wins in a row, until a loss", () => {
-    const s = emptyStats(), seen: number[] = []; for (let i = 0; i < 16; i++) { recordGame(s, "easy", true, 300); seen.push(longer(s)); }
-    expect(seen).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3]); recordGame(s, "easy", false, 300); expect(longer(s)).toBe(0);
+  it("lengthens the aiming line for every 5 wins, in a row or not, and never shortens it", () => {
+    const s = emptyStats(), seen: number[] = []; for (let i = 0; i < 16; i++) { recordGame(s, i % 2 ? "easy" : "hard", true, 300); recordGame(s, "easy", false, 300); seen.push(longer(s)); }
+    expect(seen).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3]);
   });
 
   it("formats figures", () => {

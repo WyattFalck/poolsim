@@ -14,7 +14,7 @@ import { PHYS, World, rack, rackFor, type Ball } from "./physics";
 import { BallPainter, TableView, type Guide } from "./render";
 import { TARGET, groupOf, judge, legalTargets, newState, tidy, type Kind, type Group, type Hand } from "./rules";
 import { setSurface, type TableStyle } from "./tables";
-import { LONGER, longer, recordGame, recordShot } from "./stats";
+import { LONGER, longer, recordGame, recordShot, wins } from "./stats";
 import { loadLook, loadStats, saveStats } from "./storage";
 
 type Mode = "menu" | "computer" | "two" | "practice";
@@ -261,7 +261,7 @@ function settle() {
     game.phase = 'over'; hud();
     const you = game.mode === 'computer' && r.winner === 0;
     $('over-title').textContent = you ? 'You win' : `${game.names[r.winner]} wins`;
-    $('over-text').textContent = r.text + (r.winner === was.turn ? '' : ` (${game.names[was.turn]})`) + (you && stats.streak % LONGER === 0 ? `. ${stats.streak} wins in a row, so your aiming line is now longer!` : '');
+    $('over-text').textContent = r.text + (r.winner === was.turn ? '' : ` (${game.names[was.turn]})`) + (you && wins(stats) % LONGER === 0 ? `. That makes ${wins(stats)} wins, so your aiming line is now longer!` : '');
     $('over').hidden = false; $('again').focus();
     return;
   }
