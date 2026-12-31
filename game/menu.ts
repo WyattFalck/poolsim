@@ -81,7 +81,7 @@ export function createMenu(look: Look, stats: Stats, lookChanged: () => void) {
     const rows: [string, string | number][] = [
       ["Play time", duration(stats.seconds)], ["Fastest win", stats.fastestWin === null ? "–" : duration(stats.fastestWin)],
       ["Win streak", stats.streak], ["Best streak", stats.bestStreak],
-      ["Aiming line", longer(stats) ? `${Math.round(longer(stats) * 12 / 0.34)}% longer` : "Normal"], ["Wins until it grows", LONGER - wins(stats) % LONGER],
+      ["Aiming line", longer(stats) ? `${Math.round(longer(stats) * 6 / 0.34)}% longer` : "Normal"], ["Wins until it grows", LONGER - wins(stats) % LONGER],
       ["Shots that potted", pc(stats.potShots, stats.shots)], ["Best run in one visit", stats.bestRun],
       ["Balls potted", stats.balls], ["Shots taken", stats.shots],
       ["Fouls", stats.fouls], ["Two-player games", stats.twoPlayer],

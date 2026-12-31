@@ -349,7 +349,7 @@ export class TableView {
     const out: GuideLines = { lines: [[g.from.x, g.from.y, g.x - dx * R, g.y - dy * R]], x: g.x, y: g.y, legal };
     if (!legal) { const k = R * 0.7; out.lines.push([g.x - k, g.y - k, g.x + k, g.y + k]); return out; }
     if (!g.ball) return out;
-    const apart = Math.hypot(g.ball.x - g.x, g.ball.y - g.y) || 1, nx = (g.ball.x - g.x) / apart, ny = (g.ball.y - g.y) / apart, c = dx * nx + dy * ny, L = 0.34 + 0.12 * (g.longer ?? 0);
+    const apart = Math.hypot(g.ball.x - g.x, g.ball.y - g.y) || 1, nx = (g.ball.x - g.x) / apart, ny = (g.ball.y - g.y) / apart, c = dx * nx + dy * ny, L = 0.34 + 0.06 * (g.longer ?? 0);
     // As far as a cushion, a pocket or the next ball.
     const clear = (x: number, y: number, vx: number, vy: number, most: number) => this.balls.reduce((t, b) => (b.on && b.id && b !== g.ball ? Math.min(t, World.ballTime({ x, y, vx, vy }, { x: b.x, y: b.y, vx: 0, vy: 0 }, t)) : t), World.reach(x, y, vx, vy, most));
     const far = clear(g.ball.x, g.ball.y, nx, ny, L * c);
