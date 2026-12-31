@@ -40,9 +40,12 @@ export interface Pose {
   hold: "none" | "cue" | "glass" | "dart";
   sip?: number;                                // how far the glass is raised to the mouth and tipped, 0 to 1
   cue: [Vec, Vec];                             // tip and butt
+  talk?: number;                               // how much they are chatting, 0 to 1
 }
 export type Lamp = [number, number, number, number];      // where, and how bright
-export interface Person { pose: Pose; outfit: Outfit; light: Lamp; light2?: Lamp; dart?: Vec | null; seed?: number; blink?: number }
+export interface Person { pose: Pose; outfit: Outfit; light: Lamp; light2?: Lamp; seed?: number; blink?: number; face?: Face }
+/** What a face is doing, each 0 to 1. wink: the left eye alone; open: the mouth; purse: lips together and forward. */
+export interface Face { squint: number; wink: number; frown: number; raise: number; smile: number; grim: number; open: number; purse: number }
 
 /** Rows of numbers for the shader: must match the list at the top of game/person.glsl. */
 export const TEXELS = 31;
@@ -81,7 +84,7 @@ export function trunk(p: Pose, k = 1) {
 }
 const TOPS: Clothes[] = ["tee", "vest", "jacket", "shirt"], STYLES: Hair[] = ["short", "long", "cropped", "bun", "curly", "bald"];
 
-export function fill(into: Float32Array, row: number, { pose: p, outfit: o, light, light2, dart, seed, blink }: Person) {
+export function fill(into: Float32Array, row: number, { pose: p, outfit: o, light, light2, seed, blink }: Person) {
   const k = o.tall ?? 1, { f, s, hip, spine, neck, across, shoulders } = trunk(p, k), up: Vec = [0, 0, 1];
   const lift = unit(add(spine, up, 1.6)), head = add(add(neck, lift, 0.185 * k), f, 0.015 + 0.05 * Math.sin(p.bend)), hips = [-1, 1].map((q) => add(hip, s, q * 0.088));
   const arms = [joint(shoulders[0], p.hands[0], UPPER * k, FORE * k, add(add([0, 0, -1], across, -0.55), f, -0.45)), joint(shoulders[1], p.hands[1], UPPER * k, FORE * k, p.elbow)];
@@ -108,7 +111,7 @@ export function fill(into: Float32Array, row: number, { pose: p, outfit: o, ligh
   j.forEach((v, i) => put(i, v, [o.girth ?? 1, o.fem ? 1 : 0, o.beard ?? 0, o.glasses ? 1 : 0][i] ?? 0));
   put(16, look, STYLES.indexOf(o.style)); put(17, o.shirt, TOPS.indexOf(o.top)); put(18, o.legs, o.hat ? 1 : 0); put(19, o.skin); put(20, o.hair);
   put(21, o.inner); put(22, item, { none: 0, cue: 1, glass: 2, dart: 3 }[p.hold]); put(23, axis); put(24, light, light[3]);
-  put(25, dart ?? [0, 0, -9], dart ? 1 : 0); put(26, light2 ?? light, light2 ? light2[3] : 0); put(27, across); put(28, [p.flat, seed ?? 0, blink ?? 0]); put(29, gripR, thickR); put(30, gripL);
+  put(26, light2 ?? light, light2 ? light2[3] : 0); put(27, across); put(28, [p.flat, seed ?? 0, blink ?? 0]); put(29, gripR, thickR); put(30, gripL);
 }
 
 /** From steps forward, to the right and up from the floor, to a place in the room. */
@@ -131,7 +134,7 @@ export function stand(x: number, y: number, dir: number, t: number, seed: number
     const c = (t + seed * 5.3) % 17, k = ease(c / 0.9) * ease((4.2 - c) / 0.9); if (k > 0) { cue[0] = blend(cue[0], at(0.34, 0.08, 1.41), k); cue[1] = blend(cue[1], at(0.26, 0.34, 0.02), k); right = blend(right, blend(cue[0], cue[1], 0.42), k); const turn = Math.sin(t * 9) * 0.012 * k; left = blend(left, add(cue[0], [turn, Math.cos(t * 9) * 0.012 * k, 0.012]), k); }
   }
   return { x: X, y: Y, dir, drop: 0.012 + breath, bend: 0.03 + (e.talk ? 0.03 : 0), twist: drift(t * 0.5, seed + 7) * 0.10,
-    hands: [left, right], feet: [at(0.02, -0.13, 0.075), at(0.05, 0.13, 0.075)], look: [Math.cos(dir + turn), Math.sin(dir + turn), -0.06 + 0.06 * drift(t * 0.7, seed + 5)], hold: e.hold ?? "none", sip, cue, tilt: 0, elbow: [-f[1] * 0.55 - f[0] * 0.45, f[0] * 0.55 - f[1] * 0.45, -1], flat: 0 };
+    hands: [left, right], feet: [at(0.02, -0.13, 0.075), at(0.05, 0.13, 0.075)], look: [Math.cos(dir + turn), Math.sin(dir + turn), -0.06 + 0.06 * drift(t * 0.7, seed + 5)], hold: e.hold ?? "none", sip, talk: e.talk ? 1 : 0, cue, tilt: 0, elbow: [-f[1] * 0.55 - f[0] * 0.45, f[0] * 0.55 - f[1] * 0.45, -1], flat: 0 };
 }
 /** On a bar stool, arms on the counter or table in front, whose top is TOP above the floor. */
 export function sit(x: number, y: number, dir: number, t: number, seed: number, TOP = 1.115): Pose {
@@ -139,37 +142,46 @@ export function sit(x: number, y: number, dir: number, t: number, seed: number, 
   return { ...p, sip, flat: 1, drop: -0.02, bend: mix(0.20, 0.08, sip), hands: [at(0.46, -0.14, TOP + 0.018), at(0.46, 0.14, TOP + GLASS.foot)], feet: [at(0.30, -0.12, 0.34), at(0.30, 0.12, 0.34)],
     look: [Math.cos(dir + drift(t * 0.4, seed) * 0.8), Math.sin(dir + drift(t * 0.4, seed) * 0.8), -0.05] };
 }
-/** Throwing three darts at a board `far` metres ahead, then pausing. */
-export function darts(x: number, y: number, dir: number, t: number, board: Vec): { pose: Pose; dart: Vec | null } {
+/** Where three darts land, from the middle of the board: across and up. */
+export const AIMS: [number, number][] = [0, 1, 2].map((n) => [0.06 * Math.sin(n * 2.4), 0.05 * Math.cos(n * 1.9)]);
+/** Throwing three darts, then pausing. dart: the point of the one in the air; landed: how many are in the board. */
+export function darts(x: number, y: number, dir: number, t: number, board: Vec, aims = AIMS): { pose: Pose; dart: Vec | null; landed: number } {
   const c = t % 9, n = Math.min(3, Math.floor(c / 2)), k = c - n * 2, p = stand(x, y, dir, t, 2), at = (f: number, s: number, z: number) => local(x, y, dir, f, s, z);
-  if (n === 3) return { pose: { ...p, hold: "none" }, dart: null };
+  if (n === 3) return { pose: { ...p, hold: "none" }, dart: null, landed: 3 };
   const raise = ease(k / 0.5), pull = ease((k - 0.7) / 0.35), go = clamp((k - 1.12) / 0.10), after = ease((k - 1.35) / 0.5);
   const aim = blend(at(0.36, 0.13, 1.60), at(0.20, 0.15, 1.62), pull), out = blend(aim, at(0.62, 0.10, 1.63), go);
   const hand = blend(blend(at(0.10, 0.25, 0.95), out, raise), at(0.10, 0.25, 0.95), after), fly = (k - 1.2) / 0.42;
-  const goal: Vec = [board[0], board[1] + 0.06 * Math.sin(n * 2.4), board[2] + 0.05 * Math.cos(n * 1.9)], from = at(0.65, 0.10, 1.63);
+  const goal: Vec = [board[0], board[1] + aims[n][0], board[2] + aims[n][1]], from = at(0.65, 0.10, 1.63);
   const dart: Vec | null = fly > 0 && fly < 1 ? add(blend(from, goal, fly), [0, 0, 1], 0.12 * fly * (1 - fly) * 4) : null;
-  return { dart, pose: { ...p, twist: -0.45, bend: 0.10, hold: k < 1.2 ? "dart" : "none", elbow: blend(p.elbow, [Math.cos(dir) * 0.7, Math.sin(dir) * 0.7, -0.6], raise * (1 - after)), hands: [at(-0.02, -0.26, 0.82), hand], feet: [at(-0.28, -0.10, 0.075), at(0.16, 0.08, 0.075)], look: [Math.cos(dir), Math.sin(dir), 0] } };
+  return { dart, landed: n + Number(fly >= 1), pose: { ...p, twist: -0.45, bend: 0.10, hold: k < 1.2 ? "dart" : "none", elbow: blend(p.elbow, [Math.cos(dir) * 0.7, Math.sin(dir) * 0.7, -0.6], raise * (1 - after)), hands: [at(-0.02, -0.26, 0.82), hand], feet: [at(-0.28, -0.10, 0.075), at(0.16, 0.08, 0.075)], look: [Math.cos(dir), Math.sin(dir), 0] } };
 }
 
 /**
- * Bent over a shot. ball: the cue ball; tip and butt: the cue as it lies. The feet stay outside the table,
+ * Bent over a shot. ball: the cue ball; dir: the way they stand to; tip and butt: the cue as it lies. The feet stay where they
+ * are while the body turns with the cue, so that small changes of aim do not send it through them. They stay outside the table,
  * whose edges are `mid` ± (1.26, 0.70).
  */
 export function shooting(ball: Vec, dir: number, tip: Vec, butt: Vec, mid: Vec = [W / 2, H / 2, 0]): Pose {
+  const aim = Math.atan2(tip[1] - butt[1], tip[0] - butt[0]), pose = lying(ball, aim, tip, butt, mid); if (Math.abs(wrap(aim - dir)) < 1e-4) return pose;
+  const back = unit(sub(butt, tip)), c = Math.cos(dir), s = Math.sin(dir), flat = Math.hypot(back[0], back[1]), turn = (v: Vec): Vec => [-c * flat * v[0], -s * flat * v[0], back[2] * v[0]], d = size(sub(tip, ball)), from = add(ball, turn([d, 0, 0]));
+  pose.feet = lying(ball, dir, from, add(from, turn([1, 0, 0]), PHYS.CUE), mid).feet; return pose;
+}
+function lying(ball: Vec, dir: number, tip: Vec, butt: Vec, mid: Vec): Pose {
   // The body stands to the left of the cue and leans across, so the head is over it and the cue passes clear beside the hip.
   // The further the ball is from the edge the flatter they lie; at a full stretch the hand is at the very end of the cue.
-  const reach = outside(ball, dir, mid), LEFT = mix(0.29, 0.14, clamp((reach - 1.6) / 0.5)), f: Vec = [Math.cos(dir), Math.sin(dir), 0], beside: Vec = [ball[0] + f[1] * LEFT, ball[1] - f[0] * LEFT, 0];
-  const edge = Math.max(reach, outside(beside, dir, mid)), far = clamp((edge - 0.75) / 0.6), full = clamp((edge - 1.6) / 0.5), over = clamp((edge - 1.9) / 0.3), back = Math.max(0.92, edge + mix(0.20, 0.12, far) - 0.07 * full - 0.16 * over), x = beside[0] - f[0] * back, y = beside[1] - f[1] * back;
+  const reach = outside(ball, dir, mid), LEFT = mix(0.35, 0.20, clamp((reach - 1.6) / 0.5)), f: Vec = [Math.cos(dir), Math.sin(dir), 0], beside: Vec = [ball[0] + f[1] * LEFT, ball[1] - f[0] * LEFT, 0];
+  const edge = Math.max(reach, outside(beside, dir, mid)), far = clamp((edge - 0.75) / 0.6), full = clamp((edge - 1.6) / 0.5), over = clamp((edge - 1.9) / 0.3), back = Math.max(1.02, edge + mix(0.27, 0.12, far) - 0.07 * full - 0.16 * over), x = beside[0] - f[0] * back, y = beside[1] - f[1] * back;
   const at = (a: number, s: number, z: number) => local(x, y, dir, a, s, z), along = unit(sub(butt, tip)), drawn = Math.hypot(tip[0] - ball[0], tip[1] - ball[1]) - 0.036;
   /** The place on the cue this far behind the ball, before the cue is drawn back; it moves with the cue. */
   const on = (d: number) => add(tip, along, clamp(d - 0.036, 0, PHYS.CUE - 0.02));
-  const pose: Pose = { x, y, dir, drop: mix(0.045, -0.055, over), bend: mix(1.03, 1.38, far), twist: mix(0.62, -0.35, full), tilt: mix(0.50, 0.30, far) - 0.24 * full, elbow: add([-f[0] * 0.35, -f[1] * 0.35, 0.40], [-f[1], f[0], 0], 1), flat: 1,
+  const pose: Pose = { x, y, dir, drop: mix(0.045, -0.055, over), bend: mix(0.89, 1.24, far), twist: mix(0.62, -0.35, full), tilt: mix(0.50, 0.30, far) - 0.24 * full, elbow: add([-f[0], -f[1], 0.35], [-f[1], f[0], 0], 1.10), flat: 1,
     hands: [tip, tip], feet: [at(mix(0.20, -0.17, over), -0.16, 0.075 + 0.05 * over), at(mix(-0.27, -0.33, over), 0.10, 0.075 + 0.05 * over)], look: [f[0], f[1], -0.10], hold: "cue", cue: [tip, butt] };
   // The feet stay on the floor beside the table: they go no further in than its overhang.
   for (const v of pose.feet) for (let i = 0; i < 40 && Math.abs(v[0] - mid[0]) < 1.26 - 0.08 && Math.abs(v[1] - mid[1]) < 0.70 - 0.08; i++) { v[0] -= f[0] * 0.02; v[1] -= f[1] * 0.02; }
   const { shoulders } = trunk(pose), behind = (v: Vec) => (ball[0] - v[0]) * f[0] + (ball[1] - v[1]) * f[1];
+  // The right elbow is behind the shoulder and a little out, with the forearm hanging from it to the cue; the left arm is nearly straight.
   // The left hand lies beside the cue, which runs in the V between its thumb and first finger.
-  pose.hands = [add(add(on(Math.max(0.24, behind(shoulders[0]) - 0.50) - drawn), [-f[1], f[0], 0], -0.030), [0, 0, -0.018]), on(Math.min(PHYS.CUE - 0.02, behind(shoulders[1]) + mix(0.20, 0.10, far)))];
+  pose.hands = [add(add(on(Math.max(0.24, behind(shoulders[0]) - 0.60) - drawn), [-f[1], f[0], 0], -0.030), [0, 0, -0.018]), on(Math.min(PHYS.CUE - 0.02, behind(shoulders[1]) + mix(0.33, 0.27, far)))];
   return pose;
 }
 /** How far behind the ball the outer edge of the table is. */
@@ -186,7 +198,7 @@ export function between(a: Pose, b: Pose, t: number): Pose {
   if (a.hold === "cue" && b.hold === "cue") hands[1] = add(cue[0], unit(sub(cue[1], cue[0])), mix(along(a, 1), along(b, 1), t));      // the right hand never lets go
   return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), dir: a.dir + wrap(b.dir - a.dir) * t, drop: mix(a.drop, b.drop, t), bend: mix(a.bend, b.bend, t), twist: mix(a.twist, b.twist, t),
     tilt: mix(a.tilt, b.tilt, t), elbow: blend(a.elbow, b.elbow, t), flat: mix(a.flat, b.flat, t),
-    hands, feet: two(a.feet, b.feet), look: unit(blend(a.look, b.look, t)), hold: b.hold, sip: mix(a.sip ?? 0, b.sip ?? 0, t), cue };
+    hands, feet: two(a.feet, b.feet), look: unit(blend(a.look, b.look, t)), hold: b.hold, sip: mix(a.sip ?? 0, b.sip ?? 0, t), talk: mix(a.talk ?? 0, b.talk ?? 0, t), cue };
 }
 
 /** Turn a standing pose into walking. step: how far through the stride; much: 0 standing to 1 at full pace. */
@@ -203,9 +215,10 @@ export function stride(pose: Pose, step: number, much: number) {
 
 /* The opponent ------------------------------------------------------- */
 const PATH = { x: 1.26 + 0.42, y: 0.70 + 0.42 }, ROUND = 4 * (PATH.x + PATH.y);
-/** A place on the walk round the table, s metres along it. */
-export function walkway(s: number): { x: number; y: number } {
+/** A place on the walk round the table, s metres along it, and `out` metres further from the table. */
+export function walkway(s: number, out = 0): { x: number; y: number } {
   s = ((s % ROUND) + ROUND) % ROUND; const { x: a, y: b } = PATH, X = W / 2, Y = H / 2;
+  if (out) { const p = walkway(s); return { x: X + (p.x - X) * (1 + out / a), y: Y + (p.y - Y) * (1 + out / b) }; }
   if (s < 2 * a) return { x: X - a + s, y: Y - b };
   s -= 2 * a; if (s < 2 * b) return { x: X + a, y: Y - b + s };
   s -= 2 * b; if (s < 2 * a) return { x: X + a - s, y: Y + b };
@@ -217,9 +230,16 @@ export function nearestOnWalkway(x: number, y: number): number {
   return best;
 }
 const shortWay = (from: number, to: number) => { let d = (((to - from) % ROUND) + ROUND) % ROUND; if (d > ROUND / 2) d -= ROUND; return d; };
-const PACE = 2.0;
+const PACE = 2.0, ASIDE = 0.45;
 
-export interface Shot3 { ball: Vec; dir: number; tip: Vec; butt: Vec }
+/** Turn the face to a place in the room, as far as a neck goes. much: 0 leaves it alone. */
+export function gaze(p: Pose, at: Vec, much = 1): Pose {
+  if (much <= 0) return p; const { f, spine, neck } = trunk(p), head = add(add(neck, unit(add(spine, [0, 0, 1], 1.6)), 0.185), f, 0.015 + 0.05 * Math.sin(p.bend)), to = sub(at, head);
+  const yaw = Math.max(-1.2, Math.min(1.2, wrap(Math.atan2(to[1], to[0]) - p.dir))), pitch = Math.max(-1.0, Math.min(0.5, Math.atan2(to[2], Math.hypot(to[0], to[1])))), c = Math.cos(pitch);
+  return { ...p, look: unit(blend(p.look, [c * Math.cos(p.dir + yaw), c * Math.sin(p.dir + yaw), Math.sin(pitch)], much)) };
+}
+/** target: where the ball they are playing at is. */
+export interface Shot3 { ball: Vec; dir: number; tip: Vec; butt: Vec; target?: Vec }
 /** Walks round the table to each shot, bends down to it, plays it and stands back to watch yours. */
 export class Opponent {
   x = W / 2; y = -1.0; dir = Math.PI / 2;
@@ -227,20 +247,26 @@ export class Opponent {
   low = 0;
   /** Where on the walk round the table they are, and are going. */
   where = 0; goal = 0;
-  private step = 0; private speed = 0; private at: Pose | null = null;
+  /** How far back from the table they stand. */
+  /** How much they are looking at the ball they are playing at, 0 to 1, and where it is. */
+  eyeing = 0; private target: Vec | null = null;
+  private out = 0; private step = 0; private speed = 0; private at: Pose | null = null;
   constructor() { this.place(nearestOnWalkway(W / 2, 3)); }
-  place(s: number) { this.where = this.goal = s; Object.assign(this, walkway(s)); this.low = 0; }
+  place(s: number) { this.where = this.goal = s; this.out = ASIDE; Object.assign(this, walkway(s, ASIDE)); this.low = 0; }
 
   /** Seconds to get to a shot and settle over it. */
   timeTo(shot: Shot3): number {
     const goal = shooting(shot.ball, shot.dir, shot.tip, shot.butt), s = nearestOnWalkway(goal.x, goal.y);
     return Math.min(3.2, Math.abs(shortWay(this.where, s)) / PACE + 0.3) + 0.75;
   }
-  /** Where to wait during your shot: across the table from you. */
-  static waiting(you: { x: number; y: number }, now: number): number {
-    const at = walkway(now); if (Math.hypot(at.x - you.x, at.y - you.y) > 1.7) return now;        // no need to move
-    let best = 0, far = -1;
-    for (const [x, y] of [[0.25, -3], [0.75, -3], [0.25, 4], [0.75, 4]] as const) { const s = nearestOnWalkway(W * x, y), p = walkway(s), d = Math.hypot(p.x - you.x, p.y - you.y); if (d > far) { far = d; best = s; } }
+  /** Where to wait during your shot: far enough off for you to see their face, and to one side of where you look. They stay put unless it is the start of your turn or you come near. */
+  static waiting(you: { x: number; y: number; aim: number }, now: number, start = false): number {
+    const at = walkway(now, ASIDE); if (!start && Math.hypot(at.x - you.x, at.y - you.y) > 1.7) return now;
+    let best = now, most = -Infinity;
+    for (let s = 0; s < ROUND; s += 0.1) {
+      const q = walkway(s, ASIDE), d = Math.hypot(q.x - you.x, q.y - you.y), off = Math.abs(wrap(Math.atan2(q.y - you.y, q.x - you.x) - you.aim)), score = Math.min(d, 3.3) - 4 * Math.abs(off - 0.36) - 0.06 * Math.abs(shortWay(now, s));
+      if (score > most) { most = score; best = s; }
+    }
     return best;
   }
 
@@ -250,9 +276,10 @@ export class Opponent {
     const left = shortWay(this.where, goal), up = this.low < 0.02, hurry = PACE * Math.max(1, Math.abs(left) / 5);
     const want = up && Math.abs(left) > 0.02 ? Math.sign(left) * Math.min(hurry, Math.abs(left) * 3 + 0.15) : 0;
     this.speed += (want - this.speed) * (1 - Math.exp(-dt * 7)); if (up) this.where += Math.abs(this.speed * dt) > Math.abs(left) && want ? left : this.speed * dt;
-    const p = walkway(this.where), close = !!over && Math.abs(left) < 0.25, near = 1 - Math.exp(-dt * 9);
+    const step = Math.max(-1.1 * dt, Math.min(1.1 * dt, (over || !up ? 0 : ASIDE) - this.out)); this.out += step;
+    const p = walkway(this.where, this.out), close = !!over && Math.abs(left) < 0.25 && this.out < 0.05, near = 1 - Math.exp(-dt * 9);
     // Cut the corners of the walk, and face the way of travel or the table.
-    const ahead = walkway(this.where + Math.sign(this.speed) * 0.3), moving = clamp(Math.abs(this.speed) / 0.7), ox = this.x, oy = this.y;
+    const ahead = walkway(this.where + Math.sign(this.speed) * 0.3), moving = clamp(Math.max(Math.abs(this.speed), Math.abs(step) / Math.max(dt, 1e-3)) / 0.7), ox = this.x, oy = this.y;
     this.x = mix(this.x, p.x, near); this.y = mix(this.y, p.y, near);
     const facing = Math.atan2(watch.y - this.y, watch.x - this.x), way = Math.atan2(ahead.y - this.y, ahead.x - this.x);
     const to = close ? shot!.dir : moving > 0.35 ? way : facing;
@@ -262,7 +289,10 @@ export class Opponent {
     const pose = stand(this.x, this.y, this.dir, t, 4, { hold: "cue", look: moving > 0.35 ? 0 : wrap(facing - this.dir) * 0.6 });
     stride(pose, this.step, moving);
     if (over) this.at = over;
-    return this.at && this.low > 0 ? between(pose, this.at, ease(this.low)) : pose;
+    // From when they stand to the shot until they get up again, they watch the ball they are playing at.
+    const watching = !!shot?.target && (close || this.low > 0); this.eyeing = clamp(this.eyeing + (watching ? dt : -dt) / 0.45);
+    if (shot?.target) this.target = this.target && this.eyeing > 0.05 ? blend(this.target, shot.target, 1 - Math.exp(-dt * 14)) : shot.target;
+    const now = this.at && this.low > 0 ? between(pose, this.at, ease(this.low)) : pose; return this.target ? gaze(now, this.target, ease(this.eyeing)) : now;
   }
 }
 
@@ -280,4 +310,28 @@ export const OPPONENT: Record<TableStyle, Outfit> = {
 /** Eyes shut for a moment every few seconds, 0 to 1. */
 export function blinking(t: number, seed: number): number {
   const every = 3.1 + (seed * 1.37) % 2.4, c = (t + seed * 2.3) % every; return c < 0.16 ? Math.sin(Math.PI * c / 0.16) : 0;
+}
+
+/** How someone feels about a shot just played, -1 to 1. theirs: they played it themselves. */
+export function feeling(theirs: boolean, r: { foul: string | null; made: number }, won: boolean | null): number {
+  if (won !== null) return won ? 1 : -1;
+  return theirs ? (r.foul ? -0.9 : r.made ? 0.8 : -0.6) : r.foul ? 0.6 : r.made ? -0.35 : 0.2;
+}
+const LASTS = 5;
+/** The head and shoulders after a shot: two nods for a good one; for a bad one the head hangs and shakes. */
+export function react(p: Pose, mood: number, ago: number): Pose {
+  const much = Math.abs(mood) * ease(ago / 0.4) * ease((LASTS - ago) / 1.5) * (1 - clamp(p.flat)) * (p.hold === "dart" ? 0 : 1) * (1 - (p.sip ?? 0)); if (much < 0.01) return p;
+  const shake = mood < 0 ? 0.42 * much * Math.sin(ago * 5.2) * ease((3.2 - ago) / 0.8) : 0, nod = mood > 0 ? 0.05 - 0.34 * Math.sin(Math.min(ago, 1.8) / 1.8 * 2 * Math.PI) ** 2 : -0.42, c = Math.cos(shake), s = Math.sin(shake), [x, y, z] = p.look;
+  return { ...p, look: unit([x * c - y * s, x * s + y * c, z + nod * much]), bend: p.bend + (mood < 0 ? 0.13 : -0.03) * much };
+}
+/** The face that goes with a pose: eyes narrowed over a shot, one shut to throw a dart, lips to the glass, and small changes besides. mood fades in the five seconds after it was felt. */
+export function expression(p: Pose, t: number, seed: number, mood = 0, ago = 9): Face {
+  const aim = p.hold === "cue" && p.flat > 0.5 ? ease((p.bend - 0.45) / 0.4) : 0, dart = p.hold === "dart" ? ease((p.hands[1][2] - FLOOR - 1.2) / 0.35) : 0, busy = Math.max(aim, dart), sip = p.sip ?? 0;
+  const felt = mood * ease(ago / 0.35) * ease((LASTS - ago) / 1.5) * (1 - busy), idle = (1 - busy) * (1 - sip), talk = (p.talk ?? 0) * idle * ease(drift(t * 0.9, seed + 11) * 1.4 + 0.75);
+  const say = Math.max(0, 0.45 + 0.55 * Math.sin(t * 11 + seed) * Math.sin(t * 6.3 + seed * 2)), now = (rate: number, n: number, over: number) => ease((drift(t * rate, seed + n) - over) / 0.35);
+  return {
+    squint: clamp(0.80 * aim + 0.55 * dart + 0.35 * sip + 0.25 * Math.max(0, felt)), wink: Math.max(dart, aim * (seed % 3 === 1 ? 0.55 : 0)), frown: clamp(0.65 * aim + 0.45 * dart + 0.8 * Math.max(0, -felt) + 0.45 * idle * now(0.31, 21, 0.40)),
+    raise: clamp(0.55 * talk * now(0.8, 31, 0.1) + 0.75 * idle * now(0.23, 41, 0.45) + 0.35 * Math.max(0, felt)), smile: clamp(0.95 * Math.max(0, felt) + 0.65 * idle * now(0.27, 51, 0.20) + 0.25 * talk), grim: clamp(0.9 * Math.max(0, -felt)),
+    open: clamp(0.55 * talk * say + 0.40 * sip + 0.15 * Math.max(0, felt)), purse: clamp(0.25 * aim + 0.45 * dart + 0.45 * sip),
+  };
 }

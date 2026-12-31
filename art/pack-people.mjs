@@ -33,8 +33,8 @@ function parse(file) {
 }
 /** From the file's axes (x to their left, y up, z ahead, centimetres) to ahead, right and up in metres. */
 const turn = (x, y, z) => [z / 100, -x / 100, y / 100];
-/** Bones of the face that never move here follow the head. */
-const kept = (n) => !/^Bip01|Footsteps|[Ll]ip|Tongue|Mouth|Masseter|Caninus|BlinkBottom|Cheek|Eyebrow|MNose|MJaw/.test(n);
+/** Bones that never move here follow the one they hang on. */
+const kept = (n) => !/^Bip01|Footsteps|Tongue|Masseter|Caninus|MNose/.test(n);
 
 function mesh(file) {
   const f = parse(file), O = f.Objects, g = O.all("Geometry")[0], links = f.Connections.all("C").map((c) => c.props), model = new Map(O.all("Model").map((m) => [m.props[0], m.props[1].replace("Bip01 ", "")]));

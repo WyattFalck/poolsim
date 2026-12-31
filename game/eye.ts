@@ -212,7 +212,6 @@ export class EyeView {
     const seen = (v: ArrayLike<number>, r: number) => { const q = this.project(v[0], v[1], v[2]); if (!q) { x0 = y0 = 0; x1 = y1 = 1; return; } const a = r / Math.max(q.far, 0.1) / lens[0] / 2, b = r / Math.max(q.far, 0.1) / lens[1] / 2; x0 = Math.min(x0, q.x - a); x1 = Math.max(x1, q.x + a); y0 = Math.min(y0, q.y - b); y1 = Math.max(y1, q.y + b); };
     for (let i = 0; i < 16; i++) seen(this.rows.subarray(i * 4, i * 4 + 3), i === 3 ? 0.27 : 0.21);
     if (p.pose.hold === "cue") for (const v of p.pose.cue) seen(v, 0.03);
-    if (p.dart) seen(p.dart, 0.2);
     const l = Math.max(0, Math.floor(x0 * w)), m = Math.min(w, Math.ceil(x1 * w)), t = Math.max(0, Math.floor((1 - y1) * h)), b = Math.min(h, Math.ceil((1 - y0) * h));
     if (m <= l || b <= t) return;
     const body = this.rows.subarray(4, 7), off = Math.hypot(body[0] - eye[0], body[1] - eye[1], body[2] - eye[2]);
@@ -286,7 +285,7 @@ export class EyeView {
     // Leaning swings the head round while it keeps looking at the same place; it never goes below the rails.
     const p = this.post, w = this.walk * this.walk * (3 - 2 * this.walk), side = this.head.side * (1 - w), rise = this.head.up * (1 - w);
     const place: Vec = [mix(s.x - c * back_ - n * side, p.x, w), mix(s.y - n * back_ + c * side, p.y, w), mix(Math.max(Math.min(high, 0.15), high + rise), p.z, w)];
-    const target: Vec = [mix(s.x + c * look, p.tx, w), mix(s.y + n * look, p.ty, w), 0.075 * (1 - w)], eye = place;
+    const target: Vec = [mix(s.x + c * look, p.tx, w), mix(s.y + n * look, p.ty, w), 0.16 * (1 - w)], eye = place;
     const ahead = unit([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]), right = unit(cross([0, 0, 1], ahead));
     const tan = mix(Math.min(0.8, Math.max(0.384, 0.42 / aspect)), p.wide, w);
     if (jump) this.finish_?.forget();
@@ -320,7 +319,7 @@ export class EyeView {
     const film = this.detail > 0 && this.finish_ && this.scenery && this.ready(this.finish_) && this.ready(this.folk) ? this.finish_ : null, step = wobble(film?.turn ?? 0);
     this.cam.shift = film ? [2 * step[0] / cw * this.cam.lens[0], 2 * step[1] / ch * this.cam.lens[1]] : [0, 0]; const samples = film ? Math.min(2, this.samples) : this.samples;
     const feet = [scene.guest, ...scene.others].flatMap((p) => p ? p.pose.feet.flatMap((v) => [v[0], v[1], v[2] + 0.725, 0]) : []);
-    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, Math.max(1, this.samples));
+    this.upload(gl); this.scenery?.draw(this.cam, cw, ch, scene.time, feet, scene.beads, scene.darts, Math.max(1, this.samples));
     const stage = film ? null : this.staged(gl, cw, ch), first = film?.sheet("stage", cw, ch, [gl.RGBA16F, gl.R32F]);
     if (first) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, first.f); }
     gl.useProgram(this.main.p); gl.viewport(0, 0, cw, ch);

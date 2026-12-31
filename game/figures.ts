@@ -6,7 +6,7 @@ import type { Camera } from "./scenery";
 import figuresSource from "./figures.glsl?raw";
 
 const FILES = import.meta.glob<string>("./assets/people/*.{body,webp}", { eager: true, query: "?url", import: "default" });
-const BONES = 60, UNIT = { skin: 12, bumps: 13, dark: 14 } as const, SHADE = 768;
+const BONES = 76, UNIT = { skin: 12, bumps: 13, dark: 14 } as const, SHADE = 768;
 const CORNER = `in vec3 p; in vec2 t; in vec3 n; in uvec4 who; in vec4 much; out vec3 at, normal; out vec2 uv; flat out int piece;
 uniform vec4 bone[${BONES * 3}]; uniform vec3 eye, right, up, ahead, propA, propB; uniform vec2 lens, shift, thick; uniform int part; uniform bool shading; uniform mat4 sunward;
 void main() {
@@ -68,7 +68,7 @@ export class Figures {
     const l: Vec = more.sun[0] > 0 ? [chest[0] + 5.5, chest[1] + 7.9, 2.8] : more.host ? [Math.max(0.40, Math.min(1.84, chest[0])), 0.56, 1.02] : [p.light[0], p.light[1], Math.max(p.light[2], 0.9)];
     const to = [l[0] - chest[0], l[1] - chest[1], Math.max(0.35, l[2] - chest[2])] as Vec, n = Math.hypot(...to), z = to.map((v) => v / n) as Vec, h = Math.hypot(z[0], z[1]) || 1, x: Vec = h < 0.05 ? [1, 0, 0] : [-z[1] / h, z[0] / h, 0], y: Vec = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
     const middle: Vec = [chest[0] + 0.2 * Math.cos(p.pose.dir), chest[1] + 0.2 * Math.sin(p.pose.dir), 0.12], k = 1 / 1.25, dot = (v: Vec) => v[0] * middle[0] + v[1] * middle[1] + v[2] * middle[2], sunward = [x[0] * k, y[0] * k, -z[0] * k, 0, x[1] * k, y[1] * k, -z[1] * k, 0, x[2] * k, y[2] * k, -z[2] * k, 0, -dot(x) * k, -dot(y) * k, dot(z) * k, 1];
-    const sticks = [...(held ? [held] : []), ...(p.dart ? [{ kind: "dart" as const, a: [p.dart[0] - 0.14, p.dart[1], p.dart[2]] as Vec, b: p.dart }] : [])];
+    const sticks = held ? [held] : [];
     const pass = (f: Program, shading: boolean) => {
       gl.uniform4fv(f.u("bone"), this.flat); gl.uniform1i(f.u("shading"), Number(shading)); gl.uniformMatrix4fv(f.u("sunward"), false, sunward); gl.bindVertexArray(b.array);
       for (let i = 0, from = 0; i < 3; from += b.parts[i++]) {

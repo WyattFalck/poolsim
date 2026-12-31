@@ -42,7 +42,7 @@ export class Figure {
   rest(name: string): Vec { const i = this.index.get(name); if (i === undefined) throw new Error("no bone " + name); return this.bones[i].at; }
 
   /** Where every bone goes, for points given as they are at rest; and what is in the right hand. */
-  pose({ pose: p, blink, seed }: Person): { moves: Move[]; held: Held | null; at: (name: string) => Vec } {
+  pose({ pose: p, blink, seed, face: q }: Person): { moves: Move[]; held: Held | null; at: (name: string) => Vec } {
     const set = new Map<number, Turn>(), pins = new Map<number, Vec>(), moves: Move[] = new Array(this.bones.length), k = this.leg / 0.93;
     const put = (name: string, t: Turn, to?: Vec) => { const i = this.index.get(name); if (i === undefined) return; const from = this.bones[i].at, at = to ?? moved(moves[this.bones[i].parent], from); moves[i] = [...t, sub(at, turned(t, from))]; set.set(i, t); if (to) pins.set(i, to); };
     const move = (name: string) => moves[this.index.get(name)!], where = (name: string) => { const i = this.index.get(name)!; return moved(moves[i] ?? moves[this.bones[i].parent], this.bones[i].at); };
@@ -60,8 +60,24 @@ export class Figure {
     // The head looks where it is told; the neck goes half way.
     const look = unit([p.look[0], p.look[1], p.look[2] + 0.16 * (p.sip ?? 0)]), side = unit(cross(up, look)), chest = move("Spine2");
     const face: Turn = [look, side, cross(look, side)], half = frame(add(chest[2], face[2], 0.9), add(chest[1], face[1], 0.9)); put("Neck", [cross(half[1], half[0]), half[1], half[0]]); put("Head", face);
-    const lid = 0.62 * (blink ?? 0); if (lid > 0) for (const e of ["LEyeBlinkTop", "REyeBlinkTop"]) put(e, after(face, spin([0, 1, 0], lid)));
-    const glance = 0.10 * Math.sin((seed ?? 0) * 3.1); for (const e of ["LEye", "REye"]) put(e, after(face, spin([0, 0, 1], glance)));
+    // The face, by small shifts of the bones under its skin (ahead, outwards and up, in millimetres); the lids turn about the eyes.
+    const STRONG = 1.8 / 1000;                                // more than life, to be seen from across a table
+    const { squint = 0, wink = 0, frown = 0, raise = 0, smile = 0, grim = 0, open = 0, purse = 0 } = q ?? {};
+    const pull = (name: string, ahead: number, out: number, rise: number, turn: Turn = face, hub: Vec | null = null) => {
+      const i = this.index.get(name); if (i === undefined) return; const b = this.bones[i], own = moves[b.parent], r = name[0] === "L" ? -1 : 1, from = hub ?? b.at, to = moved(own, add(from, [ahead * STRONG, r * out * STRONG, rise * STRONG]));
+      moves[i] = [...turn, sub(to, turned(turn, from))];
+    };
+    const jaw = after(face, spin([0, 1, 0], 0.16 * open)); pull("MJaw", 0, 0, 0, jaw);
+    pull("MBottomLip", 2.5 * purse, 0, 1.2 * purse + 1.0 * grim, jaw); pull("MUpperLip", 2.5 * purse, 0, 0.8 * smile - 1.0 * grim); 
+    for (const s of ["L", "R"]) {
+      const shut = clamp(Math.max(blink ?? 0, s === "L" ? wink : 0)), eye = this.rest(s + "Eye"), top = Math.max(shut, 0.72 * squint) - 0.25 * raise * (1 - shut), low = Math.max(0.35 * shut, 0.75 * squint, 0.40 * smile);
+      pull(s + "EyeBlinkTop", 0, 0, 0, after(face, spin([0, 1, 0], 0.62 * top)), eye); pull(s + "EyeBlinkBottom", 0, 0, 0, after(face, spin([0, 1, 0], -0.40 * low)), eye);
+      const winked = s === "L" ? wink : 0; pull(s + "InnerEyebrow", 0, -2.2 * frown, 4.5 * raise - 4.0 * frown - 1.2 * squint + 1.5 * grim); pull(s + "OuterEyebrow", 0, 0, 4.0 * raise - 1.5 * frown - 1.8 * squint - 1.0 * winked);
+      pull(s + "Cheek", 1.2 * smile, 1.0 * smile, 3.0 * squint + 3.5 * smile + 2.0 * winked);
+      pull(s + "MouthCorner", 1.0 * purse - 2.0 * smile, 4.0 * smile - 3.5 * purse + 1.0 * grim, 4.5 * smile - 3.5 * grim - 1.5 * open); pull(s + "Upperlip", 2.0 * purse, 1.2 * smile - 1.2 * purse, 1.2 * smile - 0.8 * grim); pull(s + "MouthBottom", 1.5 * purse, 1.2 * smile - 1.2 * purse, 0.8 * smile, jaw);
+    }
+    pull("MMiddleEyebrow", 0, 0, 2.5 * raise - 3.0 * frown);
+    const glance = p.flat > 0.5 ? 0 : 0.10 * Math.sin((seed ?? 0) * 3.1); for (const e of ["LEye", "REye"]) put(e, after(face, spin([0, 0, 1], glance)));
 
     let held: Held | null = null;
     for (const right of [false, true]) {
@@ -82,7 +98,8 @@ export class Figure {
       let arm = joint(shoulder, at, one, two, way), F: Vec = f, P: Vec = up, T: Vec = up, wrist = at, lies = false;
       for (let n = 0; n < 6; n++) {                                       // the hand turns with the arm, and the arm goes to where the hand must be
         const d = unit(sub(arm[1], arm[0])); let out: Vec = [0, 0, 0];
-        if (flat) { P = [0, 0, -1]; const h = along ?? d; F = unit([h[0], h[1], 0]); T = cross(P, F).map((v) => v * r) as Vec; lies = true; }
+        if (flat) { P = [0, 0, -1]; const h = along ?? d, w = along ? Math.max(0.35, Math.min(0.75, (along[0] * d[1] - along[1] * d[0]) / Math.max(0.2, along[0] * d[0] + along[1] * d[1]))) : 0;      // in line with the forearm, and the wrist clear of the cue
+          F = unit([h[0] - h[1] * w, h[1] + h[0] * w, 0]); T = cross(P, F).map((v) => v * r) as Vec; lies = true; }
         else if (grip) { T = grip; F = unit(add(d, T, -dot(d, T))); P = cross(F, T).map((v) => v * r) as Vec; out = add([P[0] * (r_ + 0.017), P[1] * (r_ + 0.017), P[2] * (r_ + 0.017)], F, 0.016); }
         else { F = d; const q: Vec = [-r * across[0], -r * across[1], -r * across[2]]; P = unit(add(q, F, -dot(q, F))); T = cross(P, F).map((v) => v * r) as Vec; }
         wrist = add(sub(at, out), F, -this.palm); if (lies) wrist = add(wrist, up, 0.022); arm = joint(shoulder, wrist, one, two, way);

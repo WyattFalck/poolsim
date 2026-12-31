@@ -6,10 +6,10 @@ import barPicture from "./assets/bar.jpg";
 import { SETS, type BallSet } from "./balls";
 import { CUES, cuePicture } from "./cue";
 import { JUMP, cueLine } from "./eye";
-import { Opponent, OPPONENT, type Person, type Pose, type Shot3 } from "./people";
+import { Opponent, OPPONENT, blinking, expression, feeling, react, type Person, type Pose, type Shot3 } from "./people";
 import { Room } from "./npc";
 import { createMenu } from "./menu";
-import { PHYS, World, rack, rackFor } from "./physics";
+import { PHYS, World, rack, rackFor, type Ball } from "./physics";
 import { BallPainter, TableView, type Guide } from "./render";
 import { TARGET, groupOf, judge, legalTargets, newState, tidy, type Kind, type Group, type Hand } from "./rules";
 import { setSurface, type TableStyle } from "./tables";
@@ -121,6 +121,9 @@ const theirShot = () => computer() && ['think', 'strike', 'run'].includes(game.p
 
 /* The opponent you can see: walks to each shot, bends down, plays it and stands back. */
 const opponent = new Opponent();
+let mood = 0, moodAt = -9;                                    // how they feel about the last shot
+let waited = false;                                           // whether they have picked a place to watch this turn from
+let mark: Ball | null = null;                                 // the ball they are playing at
 let theirs: Shot3 | null = null, theirPose: Pose | null = null;
 /** Their next or latest shot, with the cue as it lies now. */
 function shotOf(angle: number, aim: number, pull: number): Shot3 {
@@ -130,22 +133,26 @@ function shotOf(angle: number, aim: number, pull: number): Shot3 {
 function moveOpponent(dt: number, pull: number) {
   if (game.mode !== 'computer') { theirPose = null; return; }
   let down = false, wait = opponent.where;
-  if (computer() && planned && (game.phase === 'think' || game.phase === 'strike')) { theirs = shotOf(planned.angle, game.aim, pull); down = Math.abs(wrap(game.aim - planned.angle)) < 0.3; }
+  if (computer() && planned && (game.phase === 'think' || game.phase === 'strike')) { theirs = shotOf(planned.angle, game.aim, pull); down = Math.abs(wrap(game.aim - planned.angle)) < 0.12; }
   else if (computer() && game.phase === 'run') down = clock - hitAt < 1;
-  else if (!computer()) { const c = cueBall(); wait = game.phase === 'aim' ? Opponent.waiting({ x: c.x - Math.cos(game.aim) * 1.1, y: c.y - Math.sin(game.aim) * 1.1 }, opponent.goal) : opponent.goal; }
+  else if (!computer()) {
+    const c = cueBall(); wait = game.phase === 'aim' ? Opponent.waiting({ x: c.x - Math.cos(game.aim) * 0.95, y: c.y - Math.sin(game.aim) * 0.95, aim: game.aim }, opponent.goal, !waited) : opponent.goal; waited ||= game.phase === 'aim';
+  }
+  if (computer() || game.phase === 'run') waited = false;
   if (!down && !(computer() && planned)) theirs = null;
   const lead = game.world.balls.find(b => b.on && Math.hypot(b.vx, b.vy) > 0.05) ?? (cueBall().on ? cueBall() : { x: W / 2, y: H / 2 });
-  theirPose = opponent.update(dt, clock, theirs, down, wait, lead);
+  if (theirs && mark) theirs.target = [mark.x, mark.y, PHYS.R];
+  const pose = opponent.update(dt, clock, theirs, down, wait, lead); theirPose = react(pose, mood * (1 - opponent.eyeing), clock - moodAt);
 }
 /** The cue on the table is theirs once they are down on the shot; until then they carry it. */
 const settled = () => opponent.low > 0.97;
-const guest = (cueShown: boolean): Person | null => theirPose && game.phase !== 'menu' ? { pose: cueShown && computer() ? { ...theirPose, hold: 'none' } : theirPose, outfit: OPPONENT[look.table], light: [W / 2, H / 2, 1.3, 1.5] } : null;
+const guest = (cueShown: boolean): Person | null => theirPose && game.phase !== 'menu' ? { pose: cueShown && computer() ? { ...theirPose, hold: 'none' } : theirPose, outfit: OPPONENT[look.table], light: [W / 2, H / 2, 1.3, 1.5], seed: 4, blink: blinking(clock, 4), face: expression(theirPose, clock, 4, mood, clock - moodAt) } : null;
 function start(mode: Mode, level = game.level, which: Kind = look.game) {
   sound.wake();
   game.mode = mode; game.level = level; started = true; gameSeconds = 0; stats.run = 0;
   game.names = mode === 'two' ? ['Player 1', 'Player 2'] : ['You', 'Computer'];
   game.state = newState(0, which); useBalls(); $('menu').hidden = $('over').hidden = true;
-  newRack(); theirs = null; opponent.place(Opponent.waiting({ x: -1, y: H / 2 }, 0)); beginTurn(); view.eye.on = false;
+  newRack(); theirs = null; mood = 0; waited = false; opponent.place(Opponent.waiting({ x: -0.4, y: H / 2, aim: 0 }, 0, true)); beginTurn(); view.eye.on = false;
   toast(mode === 'practice' ? 'Practice table' : 'Break',
     which !== 'eight' && mode !== 'practice' ? HOW[which] : callRules()?.bankEight ? 'After this, call every pocket, and bank the 8 ball to win' : callRules() ? 'After this, call a pocket for every shot'
       : HOW.eight);
@@ -230,6 +237,7 @@ function settle() {
   }
   const was = game.state, r = judge(was, game.world.log, game.before, calling() ? { ...callRules()!, pocket: game.call } : null);
   if (game.mode === 'computer') {
+    mood = feeling(was.turn === 1, r, r.winner === null ? null : r.winner === 1); moodAt = clock;
     if (was.turn === 0) recordShot(stats, r);
     if (r.winner !== null) recordGame(stats, game.level, r.winner === 0, gameSeconds, kind());
   } else if (r.winner !== null) stats.twoPlayer++;
@@ -270,6 +278,7 @@ function think() {
         // Now and then it considers another of its balls first.
         const others = legalTargets(game.state, ids()).map(i => wrap(Math.atan2(game.world.ball(i).y - c.y, game.world.ball(i).x - c.x) - s.angle)).filter(a => Math.abs(a) > 0.15);
         const glance = !game.state.breaking && others.length && Math.random() < 0.35 ? others[Math.floor(Math.random() * others.length)] : null;
+        mark = game.world.aimedAt(s.angle, legalTargets(game.state, ids()));
         planned = { ...s, at: clock + opponent.timeTo(shotOf(s.angle, s.angle, 0)), routine: planAim(wrap(game.aim - s.angle), glance, Math.max(0, Math.min(1, 1.2 - (s.ease ?? 0.5)))) };
         game.spin = { side: s.side, top: s.top };
         if (calling()) game.call = s.pocket;
@@ -332,7 +341,7 @@ function frame(now: number) {
   view.eye.hit = struck && game.phase === 'run' ? { x: struck.x, y: struck.y, angle: struck.angle, power: struck.power, ago: clock - hitAt } : null;
   view.draw({ balls: game.world.balls, cue: followThrough() ?? (show ? { angle: game.aim, pull, look: computer() ? CUES.House : look.cue, ...game.spin, lift } : null), guide, hand: game.hand !== null && myTurn(), time: clock,
     call: calling() && !['run', 'over', 'menu'].includes(game.phase) ? { pocket: game.call } : null,
-    numbers: numbersShown(), guest: guest(show), others: here.people(), beads: here.games.flatMap(g => g.world.balls.filter(b => b.on).map(ball => ({ ball, y: g.y }))) }, dt);
+    numbers: numbersShown(), guest: guest(show), others: here.people(), darts: here.darts(), beads: here.games.flatMap(g => g.world.balls.filter(b => b.on).map(ball => ({ ball, y: g.y }))) }, dt);
   requestAnimationFrame(frame);
 }
 

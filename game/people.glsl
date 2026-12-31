@@ -17,7 +17,7 @@ const vec3 WARM = vec3(1.0, 0.8, 0.55), SUN = vec3(0.5505, 0.7865, 0.2800);
 void main() {
   vec2 v = (2.0 * gl_FragCoord.xy / size - 1.0) * lens + shift; vec3 o = eye, d = normalize(ahead + right * v.x + up * v.y); float wide = 2.0 * lens.y / size.y;
   summon();
-  float mid = dot(J[1].xyz - o, d), t = max(0.42, mid - 1.6), end = mid + 1.6, near = 1e9, at = t; if (J[25].w > 0.5) end = max(end, 9.0);
+  float mid = dot(J[1].xyz - o, d), t = max(0.42, mid - 1.6), end = mid + 1.6, near = 1e9, at = t;
   end = min(end, texelFetch(deep, ivec2(gl_FragCoord.xy), 0).r); if (t >= end) discard;
   // One loop asks for every distance, because each place that calls person() makes the browser take seconds longer to
   // get this ready. First it walks along the ray; then it feels round the place it found: 0 what it is, 1-4 which way

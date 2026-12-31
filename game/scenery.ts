@@ -35,6 +35,15 @@ void main() {
   for (int k = 0; k < 3; k++) { vec3 q = vec3(${LAMPS[0][0].toFixed(4)} + ${(LAMPS[1][0] - LAMPS[0][0]).toFixed(4)} * float(k), y + 0.56, 0.98) - p; float d = length(q); q /= d; lit += 0.62 * q.z * max(0.0, dot(m, q)) / (d * d); shine += vec3(1.0, 0.8, 0.55) * smoothstep(0.984, 0.994, dot(r, q)); }
   vec3 cloth = beads[i].y < 0.5 ? vec3(0.012, 0.150, 0.050) : vec3(0.260, 0.020, 0.022); color = vec4(key * (base * (lit * vec3(1.0, 0.8, 0.55) + cloth * 0.8 * max(0.0, 0.5 - 0.5 * m.z)) + shine * (0.35 + 2.0 * pow(1.0 - max(0.0, dot(m, v)), 5.0))), far);
 }`;
+/** A dart along x, its point at 0: colour goes by the distance from the point. */
+const PINS = `in vec3 p; in vec3 n; uniform vec4 pins[12]; out vec3 m, at; flat out int i; out float d; ${VIEW}
+void main() { i = gl_InstanceID; vec4 q = pins[i]; float a = q.w, c = cos(a), s = sin(a); vec3 v = p, w = n; v.yz = mat2(c, s, -s, c) * v.yz; w.yz = mat2(c, s, -s, c) * w.yz; v.z -= 0.10 * v.x * sin(a * 3.0); v.y += 0.08 * v.x * cos(a * 5.0); m = w; d = -p.x; at = q.xyz + v; gl_Position = seen(at); }`;
+const PIN = `precision highp float; precision highp int; in vec3 m, at; flat in int i; in float d; uniform vec4 pins[12]; uniform vec3 eye; uniform float dim; layout(location = 0) out vec4 color;
+void main() {
+  vec3 v = eye - at; float far = length(v); v /= far; vec3 n = normalize(m); if (dot(n, v) < 0.0) n = -n; float side = pins[i].y < 0.6 ? ${LANES[0].toFixed(3)} : ${LANES[1].toFixed(3)};
+  vec3 l = vec3(5.38, side, 1.75) - at; l = normalize(l); vec3 flight = i % 2 == 0 ? vec3(0.62, 0.05, 0.04) : vec3(0.05, 0.16, 0.60), base = d < 0.030 ? vec3(0.45) : d < 0.080 ? vec3(0.55, 0.42, 0.16) : d < 0.112 ? vec3(0.03) : flight;
+  float shine = d < 0.080 ? pow(max(0.0, dot(reflect(-l, n), v)), 24.0) * 1.2 : 0.0; color = vec4(dim * vec3(1.0, 0.8, 0.55) * (base * (0.55 + 1.6 * max(0.0, dot(n, l))) + shine), far);
+}`;
 /** Which way each face of a cube of pictures looks: ahead, and its right and up as WebGL lays them out. */
 const FACES: [Vec, Vec, Vec][] = [[[1, 0, 0], [0, 0, -1], [0, -1, 0]], [[-1, 0, 0], [0, 0, 1], [0, -1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, 1]], [[0, -1, 0], [1, 0, 0], [0, 0, -1]], [[0, 0, 1], [1, 0, 0], [0, -1, 0]], [[0, 0, -1], [-1, 0, 0], [0, -1, 0]]];
 function glows(place: TableStyle): number[][] {
@@ -55,12 +64,17 @@ export function beams(place: TableStyle): number[][] {
 
 export class Scenery {
   private main: Program; private round: Program; private array: WebGLVertexArrayObject; private ball: WebGLVertexArrayObject; private ballSize = 0;
+  private pin: Program; private dart: WebGLVertexArrayObject; private dartSize = 0;
   private count = 0; private place: TableStyle | null = null; private pictured = false; private wanted: TableStyle | null = null;
   private many: WebGLFramebuffer; private one: WebGLFramebuffer; private picture: WebGLTexture; private cube: WebGLTexture; private buffers: WebGLRenderbuffer[] = []; private w = 0; private h = 0; private shine: number[][] = [];
   /** Uses picture units 9 (the finished surroundings: colour and distance), 10 (all round, for reflections) and 11. */
   constructor(private gl: WebGL2RenderingContext) {
     this.main = new Program(gl, placeSource, (p) => { gl.uniform1i(p.u("env"), 10); gl.uniform1i(p.u("signs"), 11); gl.uniform1i(p.u("zero"), 0); this.signs(); }, CORNERS, ["p", "n", "k", "l"]);
     this.round = new Program(gl, BEAD, (p) => gl.uniform1i(p.u("paint"), 3), BEADS);
+    this.pin = new Program(gl, PIN, () => {}, PINS, ["p", "n"]);
+    const q = new Mesh(); q.lathe([0, 0, 0], [[0, 0], [0.0013, 0.004], [0.0013, 0.030], [0.0034, 0.033], [0.0036, 0.078], [0.0022, 0.081], [0.0020, 0.150], [0, 0.150]], 0, 0, 10, false, (v) => [-v[2], v[0], v[1]]);
+    for (const [a, b] of [[1, 0], [0, 1]]) for (const s of [-1, 1]) { const o = q.count, n: Vec = [0, b, a]; for (const [x, r] of [[0.112, 0], [0.122, 0.019], [0.146, 0.019], [0.152, 0]]) q.vertex([-x, a * s * r, b * s * r], n, 0); q.idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+    this.dart = gl.createVertexArray(); gl.bindVertexArray(this.dart); this.input(0, Float32Array.from(q.p), 3, gl.FLOAT, false); this.input(1, Float32Array.from(q.n), 3, gl.FLOAT, false); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(q.idx), gl.STATIC_DRAW); this.dartSize = q.idx.length; gl.bindVertexArray(null);
     this.array = gl.createVertexArray(); this.ball = gl.createVertexArray(); this.many = gl.createFramebuffer(); this.one = gl.createFramebuffer(); this.buffers = [gl.createRenderbuffer(), gl.createRenderbuffer()];
     const g = new Mesh(); g.ball([0, 0, 0], 1, 0, 0, 18); gl.bindVertexArray(this.ball); this.input(0, Float32Array.from(g.p), 3, gl.FLOAT, false); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(g.idx), gl.STATIC_DRAW); this.ballSize = g.idx.length; gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE9); this.picture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.picture); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -88,9 +102,9 @@ export class Scenery {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint32Array.from(g.idx), gl.STATIC_DRAW); gl.bindVertexArray(null);
     this.count = g.idx.length; this.place = place; this.pictured = false; this.shine = glows(place);
   }
-  get ready() { return this.main.ready && this.round.ready && this.count > 0; }
+  get ready() { return this.main.ready && this.round.ready && this.pin.ready && this.count > 0; }
 
-  private paint(c: Camera, h: number, time: number, mirror: number, feet: number[], beads: Bead[]) {
+  private paint(c: Camera, h: number, time: number, mirror: number, feet: number[], beads: Bead[], darts: Vec[]) {
     const gl = this.gl, f = this.main, dots = beads.slice(0, 32).flatMap(({ ball: b, y }) => [b.x, b.y + y, R, b.id]); gl.useProgram(f.p);
     for (const k of ["eye", "right", "up", "ahead"] as const) gl.uniform3fv(f.u(k), c[k]); gl.uniform2f(f.u("lens"), c.lens[0], c.lens[1]); gl.uniform2fv(f.u("shift"), c.shift ?? [0, 0]);
     gl.uniform1f(f.u("time"), time); gl.uniform1f(f.u("dim"), BRIGHT[this.place!].room); gl.uniform1f(f.u("key"), BRIGHT[this.place!].table); gl.uniform1f(f.u("fine"), 2 * c.lens[1] / h); gl.uniform1f(f.u("gain"), GAIN[this.place!]); gl.uniform1f(f.u("mirror"), mirror);
@@ -102,23 +116,27 @@ export class Scenery {
       const b = this.round; gl.useProgram(b.p); for (const k of ["eye", "right", "up", "ahead"] as const) gl.uniform3fv(b.u(k), c[k]); gl.uniform2f(b.u("lens"), c.lens[0], c.lens[1]); gl.uniform1f(b.u("key"), BRIGHT[this.place!].table); gl.uniform2fv(b.u("shift"), c.shift ?? [0, 0]); gl.uniform4fv(b.u("beads"), dots);
       ["axisA", "axisB", "axisC"].forEach((n, i) => gl.uniform3fv(b.u(n), beads.slice(0, 32).flatMap(({ ball }) => ball.m.slice(i * 3, i * 3 + 3)))); gl.bindVertexArray(this.ball); gl.drawElementsInstanced(gl.TRIANGLES, this.ballSize, gl.UNSIGNED_SHORT, 0, dots.length / 4);
     }
+    if (darts.length) {
+      const b = this.pin; gl.useProgram(b.p); for (const k of ["eye", "right", "up", "ahead"] as const) gl.uniform3fv(b.u(k), c[k]); gl.uniform2f(b.u("lens"), c.lens[0], c.lens[1]); gl.uniform2fv(b.u("shift"), c.shift ?? [0, 0]); gl.uniform1f(b.u("dim"), BRIGHT[this.place!].room);
+      gl.uniform4fv(b.u("pins"), darts.slice(0, 12).flatMap((v) => [...v, 1 + (v[1] * 7) % 1])); gl.bindVertexArray(this.dart); gl.drawElementsInstanced(gl.TRIANGLES, this.dartSize, gl.UNSIGNED_SHORT, 0, Math.min(12, darts.length));
+    }
     gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
   }
   /** One picture all round, from over the table, for things to reflect. */
   private look(time: number) {
     const gl = this.gl, f = gl.createFramebuffer(), depth = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, SIDE, SIDE); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth); gl.viewport(0, 0, SIDE, SIDE); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);       // not to be read while it is drawn
-    FACES.forEach(([ahead, right, up], i) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, this.cube, 0); this.paint({ eye: [W / 2, H / 2, 0.45], ahead, right, up, lens: [1, 1] }, SIDE, time, 0, [], []); });
+    FACES.forEach(([ahead, right, up], i) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, this.cube, 0); this.paint({ eye: [W / 2, H / 2, 0.45], ahead, right, up, lens: [1, 1] }, SIDE, time, 0, [], [], []); });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteRenderbuffer(depth); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.cube); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); this.pictured = true;
   }
   /** Draw it all into picture unit 9. feet: where shoes are, four numbers each. smooth: samples a pixel. */
-  draw(c: Camera, w: number, h: number, time: number, feet: number[], beads: Bead[], smooth: number) {
+  draw(c: Camera, w: number, h: number, time: number, feet: number[], beads: Bead[], darts: Vec[], smooth: number) {
     if (!this.ready) return;
     const gl = this.gl; if (!this.pictured) this.look(time);
     const key = w * 8 + smooth; if (this.w !== key || this.h !== h) {
       this.w = key; this.h = h; gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.picture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.one); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.picture, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.many); this.buffers.forEach((b, i) => { gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, smooth, i ? gl.DEPTH_COMPONENT24 : gl.RGBA16F, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, i ? gl.DEPTH_ATTACHMENT : gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, b); });
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.many); gl.viewport(0, 0, w, h); this.paint(c, h, time, 1, feet, beads);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.many); gl.viewport(0, 0, w, h); this.paint(c, h, time, 1, feet, beads, darts);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.many); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.one); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 }

@@ -1,6 +1,6 @@
 // A person, from the skeleton that game/people.ts works out: muscles, clothes with folds and seams, hands with fingers, and a face.
 // 0 hips (w girth), 1 chest (w woman), 2 neck (w beard), 3 head (w glasses), then left and right: 4-5 shoulders, 6-7 elbows, 8-9 hands, 10-11 hips, 12-13 knees,
-// 14-15 ankles, 16 face (w hair style), 17 top (w kind), 18 trousers (w hat), 19 skin, 20 hair, 21 inner, 22-23 cue (22 w what is held), 24 light, 25 flying dart,
+// 14-15 ankles, 16 face (w hair style), 17 top (w kind), 18 trousers (w hat), 19 skin, 20 hair, 21 inner, 22-23 cue (22 w what is held), 24 light,
 // 26 second light, 27 across the shoulders, 28 (left hand laid flat, seed, eyes shut), 29-30 what the right and left hand are closed round: its direction,
 // thumb end first (w half its thickness, 0 for nothing). For a glass or dart 22 is the place it is held and 23 its direction.
 uniform sampler2D folk;
@@ -129,7 +129,6 @@ float person(vec3 p) {
   if (held == 1) { d = limb(p, J[22].xyz, J[23].xyz, 0.0068, 0.0150); if (d < best) { best = d; part = WOOD_; } }
   if (held == 2) { vec3 h = p - J[22].xyz; float z = dot(h, J[23].xyz); vec2 w = vec2(length(h - J[23].xyz * z) - 0.031 - 0.02 * z, abs(z - 0.02) - 0.075); d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); if (d < best) { best = d; part = BEER_; } }
   if (held == 3) { d = limb(p, J[22].xyz - J[23].xyz * 0.10, J[22].xyz + J[23].xyz * 0.05, 0.003, 0.007); if (d < best) { best = d; part = METAL_; } }
-  if (J[25].w > 0.5) { d = limb(p, J[25].xyz, J[25].xyz - vec3(0.14, 0.0, 0.0), 0.004, 0.011); if (d < best) { best = d; part = METAL_; } }
   return best;
 }
 struct Look { vec3 color; float shine, rough, soft; };          // soft: how far light seeps round edges, as it does in skin

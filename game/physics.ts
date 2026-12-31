@@ -458,6 +458,11 @@ export class World {
     return { x: c.x, y: c.y, ball: null };
   }
 
+  /** The ball a shot is meant for: the first in its way, or for one off a cushion the nearest of these. */
+  aimedAt(angle: number, targets: number[]): Ball | null {
+    const c = this.ball(0), far = (b: Ball) => Math.hypot(b.x - c.x, b.y - c.y);
+    return this.trace(angle).ball ?? this.balls.filter((b) => b.on && targets.includes(b.id)).sort((a, b) => far(a) - far(b))[0] ?? null;
+  }
   /* What a cue ball sent along `angle` touches first, for the aiming line. */
   trace(angle: number): { x: number; y: number; ball: Ball | null } {
     const c = this.ball(0), p = { ...c, vx: Math.cos(angle), vy: Math.sin(angle) };
