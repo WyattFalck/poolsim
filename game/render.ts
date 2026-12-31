@@ -17,7 +17,7 @@ type Context = CanvasRenderingContext2D;
 interface Pixel { o: number; x: number; y: number; z: number; alpha: number; mirror: number }
 interface Disc { size: number; px: Pixel[] }
 interface Sprite { ctx: Context; m: number[]; r: number; x: number; y: number }
-export interface Guide { x: number; y: number; ball: Ball | null; angle: number; from: { x: number; y: number }; legal: boolean }
+export interface Guide { x: number; y: number; ball: Ball | null; angle: number; from: { x: number; y: number }; legal: boolean; longer?: number }      // longer: how many times the lines past the ball have grown
 export interface Scene {
   guest?: Person | null;                   // the opponent
   others: Person[]; darts: [number, number, number][]; leaning: [[number, number, number], [number, number, number]] | null; beads: Bead[];         // everyone else, and the balls on the other tables
@@ -218,6 +218,7 @@ export class TableView {
 
   /** dt: seconds since the last frame. */
   draw(scene: Scene, dt: number) {
+    this.balls = scene.balls;
     const x = this.x;
     if (this.eye.failed) return this.drawAbove(scene);                    // no 3D graphics here: the old view is better than none
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
@@ -342,16 +343,20 @@ export class TableView {
   }
 
   /** Where the balls will go. The lines end where the balls would. */
+  private balls: Ball[] = [];
   private guideLines(g: Guide): GuideLines {
     const { R } = PHYS, dx = Math.cos(g.angle), dy = Math.sin(g.angle), legal = !g.ball || g.legal;
     const out: GuideLines = { lines: [[g.from.x, g.from.y, g.x - dx * R, g.y - dy * R]], x: g.x, y: g.y, legal };
     if (!legal) { const k = R * 0.7; out.lines.push([g.x - k, g.y - k, g.x + k, g.y + k]); return out; }
     if (!g.ball) return out;
-    const apart = Math.hypot(g.ball.x - g.x, g.ball.y - g.y) || 1, nx = (g.ball.x - g.x) / apart, ny = (g.ball.y - g.y) / apart, c = dx * nx + dy * ny, L = 0.34, far = World.reach(g.ball.x, g.ball.y, nx, ny, L * c);
+    const apart = Math.hypot(g.ball.x - g.x, g.ball.y - g.y) || 1, nx = (g.ball.x - g.x) / apart, ny = (g.ball.y - g.y) / apart, c = dx * nx + dy * ny, L = 0.34 + 0.12 * (g.longer ?? 0);
+    // As far as a cushion, a pocket or the next ball.
+    const clear = (x: number, y: number, vx: number, vy: number, most: number) => this.balls.reduce((t, b) => (b.on && b.id && b !== g.ball ? Math.min(t, World.ballTime({ x, y, vx, vy }, { x: b.x, y: b.y, vx: 0, vy: 0 }, t)) : t), World.reach(x, y, vx, vy, most));
+    const far = clear(g.ball.x, g.ball.y, nx, ny, L * c);
     out.lines.push([g.ball.x, g.ball.y, g.ball.x + nx * far, g.ball.y + ny * far]);
     const tx = dx - nx * c, ty = dy - ny * c, t = Math.hypot(tx, ty);      // stun line
     if (t < 0.05) return out;
-    const ux = tx / t, uy = ty / t, end = World.reach(g.x, g.y, ux, uy, L * t + R);
+    const ux = tx / t, uy = ty / t, end = clear(g.x, g.y, ux, uy, L * t + R);
     if (end > R) out.lines.push([g.x + ux * R, g.y + uy * R, g.x + ux * end, g.y + uy * end]);
     return out;
   }
