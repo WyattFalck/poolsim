@@ -53,6 +53,9 @@ pixi run build     # type-check, then pack everything into dist/index.html
 - `game/eye.ts`, `game/eye.glsl`: the view from behind the cue (right-drag to lean, W to raise the cue for a jump shot), traced in WebGL 2 from the table
   pictures and the shapes in `art/scene.glsl`
 - `game/place.ts`, `game/place.glsl`, `game/scenery.ts`: the bar, the arena and the lake: their 3D models, their materials, and drawing them
+- `game/finish.ts`, `game/finish.glsl`, `game/motes.ts`: the film stage, which turns the drawn view into the picture you see: light in the smoke, mirrored floors, smooth
+  edges, blur in the distance, glow, and dust, snow and chalk in the air. On a slow computer the game gives these up one by one (`detail` in `game/eye.ts`); the Table tab has a setting for it
+- `game/wear.glsl`: scratches, chipped varnish and the gaps between parts, for everything hard. How bright the room and the tables are is `BRIGHT` in `game/scenery.ts`
 - `game/rooms.ts`: where the furniture stands
 - `game/npc.ts`: what everyone else does: darts, drinks, sitting down, walking round the furniture, and real games on the other tables
 - `game/people.ts`, `game/person.glsl`, `game/people.glsl`: the opponent and the people around, posed in the first and drawn by the others

@@ -125,7 +125,7 @@ let theirs: Shot3 | null = null, theirPose: Pose | null = null;
 /** Their next or latest shot, with the cue as it lies now. */
 function shotOf(angle: number, aim: number, pull: number): Shot3 {
   const c = cueBall(), { tip, along } = cueLine(c, aim, pull, game.spin.side, game.spin.top);
-  return { ball: [c.x, c.y, 0], dir: angle, tip, butt: [tip[0] + along[0] * 1.42, tip[1] + along[1] * 1.42, tip[2] + along[2] * 1.42] };
+  return { ball: [c.x, c.y, 0], dir: angle, tip, butt: [tip[0] + along[0] * PHYS.CUE, tip[1] + along[1] * PHYS.CUE, tip[2] + along[2] * PHYS.CUE] };
 }
 function moveOpponent(dt: number, pull: number) {
   if (game.mode !== 'computer') { theirPose = null; return; }
@@ -200,8 +200,21 @@ function jumpGuide() {
   if (jumpSeen?.key !== key) jumpSeen = { key, at: game.world.traceJump(game.aim, v, game.spin.side, game.spin.top, lift * JUMP) };
   return jumpSeen.at;
 }
+/** The last shot, for what follows it: the cue going on through the ball, and chalk in the air. */
+let struck: { x: number; y: number; angle: number; power: number; side: number; top: number; lift: number; room: number; mine: boolean } | null = null;
+/** How the cue moves once it has hit: on through the ball, a pause, then back and away. */
+function followThrough() {
+  const t = clock - hitAt; if (!struck?.mine || game.phase !== 'run' || t > 0.75) return null;
+  const on = Math.min(1, t / 0.07), away = Math.max(0, (t - 0.38) / 0.37), k = away * away * (3 - 2 * away);
+  return { angle: struck.angle, pull: -struck.room * on * (2 - on) * (1 - k) + 2.6 * k, look: look.cue, side: struck.side, top: struck.top, lift: Math.min(1, struck.lift + 0.25 * k), from: { x: struck.x, y: struck.y } };
+}
 function contact() {
   const v = planned ? planned.speed : speedOf(game.power);
+  { // the cue goes through as far as the first ball in its way
+    const c = cueBall(), n = [Math.cos(game.aim), Math.sin(game.aim)], ahead = game.world.balls.filter(b => b.on && b.id).map(b => ({ f: (b.x - c.x) * n[0] + (b.y - c.y) * n[1], s: Math.abs((b.y - c.y) * n[0] - (b.x - c.x) * n[1]) })).filter(o => o.f > 0 && o.s < 0.045).map(o => o.f - 0.075);
+    const power = Math.min(1, v / speedOf(1)), room = lift > 0.05 ? 0.02 : Math.max(0, Math.min(0.05 + 0.10 * power, ...ahead));
+    struck = { x: c.x, y: c.y, angle: game.aim, power, side: game.spin.side, top: game.spin.top, lift: computer() ? 0 : lift, room: room / 0.28, mine: !computer() };
+  }
   game.before = ids(); heard = 0; acc = 0;
   if (computer()) lift = 0;
   game.world.strike(game.aim, jumpSpeed(v), game.spin.side, game.spin.top, lift * JUMP); jumpSeen = null;
@@ -316,7 +329,8 @@ function frame(now: number) {
   if (['aim', 'menu'].includes(game.phase)) view.eye.work(5);
   view.eye.move(dt, cueBall(), game.aim, !computer() && !placing && ['aim', 'pull', 'strike'].includes(game.phase), innerWidth / innerHeight, watchFrom(), standBack(), lift);
   const here = room(); if ($('menu').hidden) here.update(dt);
-  view.draw({ balls: game.world.balls, cue: show ? { angle: game.aim, pull, look: computer() ? CUES.House : look.cue, ...game.spin, lift } : null, guide, hand: game.hand !== null && myTurn(), time: clock,
+  view.eye.hit = struck && game.phase === 'run' ? { x: struck.x, y: struck.y, angle: struck.angle, power: struck.power, ago: clock - hitAt } : null;
+  view.draw({ balls: game.world.balls, cue: followThrough() ?? (show ? { angle: game.aim, pull, look: computer() ? CUES.House : look.cue, ...game.spin, lift } : null), guide, hand: game.hand !== null && myTurn(), time: clock,
     call: calling() && !['run', 'over', 'menu'].includes(game.phase) ? { pocket: game.call } : null,
     numbers: numbersShown(), guest: guest(show), others: here.people(), beads: here.games.flatMap(g => g.world.balls.filter(b => b.on).map(ball => ({ ball, y: g.y }))) }, dt);
   requestAnimationFrame(frame);
@@ -454,6 +468,7 @@ function useBalls() {
 }
 let shown: TableStyle | null = null;
 function applyLook() {
+  view.eye.quality = look.graphics;
   if (look.table !== shown) {
     shown = look.table; setSurface(shown); view.useTable(shown);
     if (computer() && game.phase === 'think') beginTurn();       // its plan was for the old table

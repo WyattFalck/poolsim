@@ -11,6 +11,7 @@
  */
 
 export const PHYS = {
+  CUE: 1.47,                   // length of a cue: 58 inches
   W: 2.24, H: 1.12,            // 8 ft table, nose to nose
   R: 0.028575, G: 9.81,
   MU_SLIDE: 0.2,               // ball on cloth, slipping

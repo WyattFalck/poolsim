@@ -39,6 +39,18 @@ export class Mesh {
       this.sheet(f(c), dir(u), dir(v), dir(n), m, id, step);
     }
   }
+  /** A box with its edges planed off, e wide, so that they catch the light as real ones do. */
+  block(lo: V3, hi: V3, e: number, m: number, id = 0, step = 0.3, skip = "", f: Frame = (v) => v) {
+    const o = f([0, 0, 0]), dir = (v: V3): V3 => { const q = f(v); return [q[0] - o[0], q[1] - o[1], q[2] - o[2]]; }, end = (k: number, up: number) => up ? hi[k] : lo[k], gone = (k: number, up: number) => skip.includes("xXyYzZ"[k * 2 + up]), r = Math.SQRT1_2;
+    for (let k = 0; k < 3; k++) {
+      const a = (k + 1) % 3, b = (k + 2) % 3;
+      for (const up of [0, 1]) { if (gone(k, up)) continue; const c: V3 = [0, 0, 0], u: V3 = [0, 0, 0], v: V3 = [0, 0, 0], n: V3 = [0, 0, 0]; c[k] = end(k, up); c[a] = lo[a] + e; c[b] = lo[b] + e; u[a] = hi[a] - lo[a] - 2 * e; v[b] = hi[b] - lo[b] - 2 * e; n[k] = up ? 1 : -1; this.sheet(f(c), dir(u), dir(v), dir(n), m, id, step); }
+      for (const p of [0, 1]) for (const q of [0, 1]) {                   // the edge running along k, between the faces of a and b
+        if (gone(a, p) || gone(b, q)) continue; const sa = p ? 1 : -1, sb = q ? 1 : -1, c: V3 = [0, 0, 0], u: V3 = [0, 0, 0], v: V3 = [0, 0, 0], n: V3 = [0, 0, 0];
+        c[k] = lo[k] + e; c[a] = end(a, p); c[b] = end(b, q) - sb * e; u[k] = hi[k] - lo[k] - 2 * e; v[a] = -sa * e; v[b] = sb * e; n[a] = sa * r; n[b] = sb * r; this.sheet(f(c), dir(u), dir(v), dir(n), m, id, step);
+      }
+    }
+  }
   /** Turned round the up axis from a list of radii and heights. Corners stay sharp unless smooth. */
   lathe(c: V3, line: [number, number][], m: number, id = 0, seg = 16, smooth = false, f: Frame = (v) => [c[0] + v[0], c[1] + v[1], c[2] + v[2]]) {
     const o = f([0, 0, 0]), dir = (v: V3): V3 => { const q = f(v); return [q[0] - o[0], q[1] - o[1], q[2] - o[2]]; };
@@ -114,10 +126,39 @@ function table(g: Mesh, y: number, id: number) {
   POCKETS.forEach((p, i) => { const r = i % 3 === 1 ? 0.056 : 0.066, x = i % 3 === 0 ? -0.02 : i % 3 === 2 ? W + 0.02 : W / 2, v = i % 3 === 1 ? (i < 3 ? -0.04 : H + 0.04) : i < 3 ? -0.02 : H + 0.02; void p;
     g.lathe([x, v + y, 0], [[r, 0.047], [r, -0.10], [r * 0.6, -0.17], [0, -0.18]], M.CUP, id, 16); g.lathe([x, v + y, 0], [[r + 0.018, 0.0462], [r + 0.016, 0.0495], [r, 0.0495], [r, 0.044]], M.BLACK, 1, 20); });
   for (const sx of [0.12, W - 0.12]) for (const sy of [0.08, H - 0.08]) {
-    g.box([sx - 0.066, y + sy - 0.066, F + 0.07], [sx + 0.066, y + sy + 0.066, -0.24], M.BASE, id, 0.15, "zZ"); g.box([sx - 0.088, y + sy - 0.088, F], [sx + 0.088, y + sy + 0.088, F + 0.085], M.BASE, id, 0.2, "z"); g.box([sx - 0.092, y + sy - 0.092, -0.32], [sx + 0.092, y + sy + 0.092, -0.23], M.BASE, id, 0.2, "Z");
+    g.block([sx - 0.066, y + sy - 0.066, F + 0.07], [sx + 0.066, y + sy + 0.066, -0.24], 0.007, M.BASE, id, 0.15, "zZ"); g.block([sx - 0.088, y + sy - 0.088, F + 0.022], [sx + 0.088, y + sy + 0.088, F + 0.085], 0.006, M.BASE, id, 0.2, "z"); g.block([sx - 0.092, y + sy - 0.092, -0.32], [sx + 0.092, y + sy + 0.092, -0.23], 0.006, M.BASE, id, 0.2, "Z");
+    g.block([sx - 0.091, y + sy - 0.091, F], [sx + 0.091, y + sy + 0.091, F + 0.022], 0.003, M.METAL, 0, 0.2, "z");
+  }
+  if (!id) return;                                                                  // the player's own table is only a shadow here
+  for (const far of [0, 1]) {
+    const s = far ? 1 : -1, v = far ? y + H + 0.12 : y - 0.12, u = far ? W + 0.12 : -0.12, long = (W + 0.10) / 4, short = (H + 0.10) / 2;
+    for (let i = 0; i < 4; i++) g.block([-0.05 + i * long + 0.003, Math.min(v, v + s * 0.008), -0.222], [-0.05 + (i + 1) * long - 0.003, Math.max(v, v + s * 0.008), -0.086], 0.0025, M.BASE, id, 0.15, far ? "y" : "Y");
+    for (let i = 0; i < 2; i++) g.block([Math.min(u, u + s * 0.008), y - 0.05 + i * short + 0.003, -0.222], [Math.max(u, u + s * 0.008), y - 0.05 + (i + 1) * short - 0.003, -0.086], 0.0025, M.BASE, id, 0.15, far ? "x" : "X");
+  }
+  const near = id === 1 ? 1 : -1, face = id === 1 ? y + H + 0.128 : y - 0.128, on: Frame = (v) => [0.55 + v[0] * -near, face + near * v[2], -0.155 + v[1]];
+  g.block([-0.13, -0.052, 0], [0.13, 0.052, 0.007], 0.002, M.METAL, 2, 0.1, "z", on); for (let i = 0; i < 4; i++) { g.block([-0.105 + i * 0.056, -0.03, 0.007], [-0.063 + i * 0.056, 0.035, 0.016], 0.002, M.METAL, 2, 0.1, "z", on); g.box([-0.087 + i * 0.056, -0.012, 0.016], [-0.081 + i * 0.056, 0.022, 0.0165], M.BLACK, 0, 0.1, "z", on); }
+  for (const a of [-0.122, 0.122]) for (const b of [-0.044, 0.044]) g.ball(on([a, b, 0.007]), 0.0045, M.METAL, 2, 6);
+  g.block([W + 0.127, y + 0.30, -0.205], [W + 0.137, y + 0.82, -0.10], 0.003, M.METAL, 2, 0.1, "x"); g.box([W + 0.137, y + 0.315, -0.192], [W + 0.1375, y + 0.805, -0.113], M.BLACK, 0, 0.1, "x");
+}
+/** Three stained-glass shades on a brass bar, hung from the ceiling on chains, as over the tables of any old bar. */
+function lamps(g: Mesh, y: number, top: number) {
+  const v = H / 2 + y, bar = 1.29, x0 = LAMPS[0][0] - 0.16, x1 = LAMPS[2][0] + 0.16;
+  for (const [x, , z] of LAMPS) {
+    const c: V3 = [x, v, z], line: [number, number][] = [[0.200, 0], [0.200, 0.035], [0.190, 0.056], [0.170, 0.084], [0.140, 0.113], [0.102, 0.139], [0.066, 0.156], [0.040, 0.165]];
+    g.lathe(c, line, M.SHADE, 2, 40, true); g.lathe(c, line.map(([r, h]): [number, number] => [r - 0.004, h - 0.001]).reverse(), M.SHADE, 1, 28, true); g.lathe(c, [[0, 0.019], [0.13, 0.019], [0.13, 0.011], [0, 0.011]], M.LAMP, 0, 20);
+    for (const [h, r, w] of [[0, 0.201, 0.0042], [0.035, 0.2015, 0.0030]]) g.tube(ring(40, (a) => [x + r * Math.cos(a), v + r * Math.sin(a), z + h]), w, M.METAL, 0, 6, true);
+    g.lathe([x, v, z + 0.160], [[0.050, 0], [0.052, 0.010], [0.034, 0.020], [0.026, 0.045], [0.034, 0.052], [0.012, 0.064], [0.010, 0.10]], M.METAL, 0, 20, true); g.drum(x, v, z + 0.25, bar, 0.010, M.METAL, 0, 10); g.lathe([x, v, bar], [[0, -0.028], [0.024, -0.020], [0.028, 0], [0.024, 0.020], [0, 0.028]], M.METAL, 0, 16, true);
+  }
+  g.tube([[x0, v, bar], [x1, v, bar]], 0.0135, M.METAL, 0, 12);
+  for (const [x, s] of [[x0, -1], [x1, 1]]) { g.ball([x, v, bar], 0.026, M.METAL, 0, 12); g.tube(Array.from({ length: 15 }, (_, k): V3 => { const a = k / 14 * 4.6, r = 0.075 * (1 - 0.72 * k / 14); return [x - s * (0.10 - r * Math.cos(a)), v, bar + 0.078 - r * Math.cos(a) * 0.2 - 0.075 + r * Math.sin(a) + 0.01]; }), 0.0055, M.METAL, 0, 7); }
+  for (const x of [LAMPS[0][0] + 0.18, LAMPS[2][0] - 0.18]) {
+    if (top > 3) { g.drum(x, v, bar, top, 0.005, M.METAL, 0, 8); continue; }
+    const n = Math.floor((top - bar) / 0.043); for (let k = 0; k < n; k++) g.tube(ring(10, (a) => { const w = 0.012 * Math.cos(a), h = bar + 0.026 + k * 0.043 + 0.0275 * Math.sin(a); return k % 2 ? [x + w, v, h] : [x, v + w, h]; }), 0.0036, M.METAL, 0, 5, true); g.lathe([x, v, top], [[0.055, 0], [0.05, -0.012], [0.02, -0.022], [0, -0.024]], M.METAL, 0, 18, true);
   }
 }
-function lamps(g: Mesh, y: number, top: number) {
+
+/** Plain green shades, as over the tournament table. */
+function plainLamps(g: Mesh, y: number, top: number) {
   for (const [x, v, z] of LAMPS) {
     const c: V3 = [x, v + y, z], line = [0, 0.15, 0.35, 0.6, 0.85, 1].map((t): [number, number] => [0.185 + (0.035 - 0.185) * t ** 0.8, t * 0.13]);
     g.lathe(c, line, M.SHADE, 0, 22, true); g.lathe(c, line.map(([r, h]): [number, number] => [r - 0.004, h - 0.001]).reverse(), M.SHADE, 1, 22, true);
@@ -141,14 +182,14 @@ function bar(g: Mesh) {
   const up: V3 = [0, 0, CEIL - F], long: V3 = [RIGHT - BACK, 0, 0], deep: V3 = [0, Y1 - Y0, 0];
   g.sheet([BACK, Y0, F], long, up, [0, 1, 0], M.WALL, 0, 0.12); g.sheet([BACK, Y1, F], long, up, [0, -1, 0], M.WALL, 0, 0.12); g.sheet([BACK, Y0, F], deep, up, [1, 0, 0], M.WALL, 1, 0.12); g.sheet([RIGHT, Y0, F], deep, up, [-1, 0, 0], M.WALL, 0, 0.12);
   // panelling stands out from the brick, with a rail along its top and a skirting board
-  const along = (f: Frame, l: number) => { g.box([0, -0.03, 0], [l, 0.09, 0.05], M.COUNTER, 1, 0.15, "zy", f); g.box([0, F, 0], [l, F + 0.13, 0.03], M.COUNTER, 1, 0.15, "zy", f); for (let x = 0.1; x < l; x += 0.62) g.box([x, F + 0.13, 0], [x + 0.07, -0.03, 0.022], M.PANEL, 3, 0.2, "zyY", f); };
+  const along = (f: Frame, l: number) => { g.block([0, -0.03, 0], [l, 0.09, 0.05], 0.007, M.COUNTER, 1, 0.15, "z", f); g.block([0, F, 0], [l, F + 0.13, 0.03], 0.006, M.COUNTER, 1, 0.15, "z", f); for (let x = 0.1; x < l; x += 0.62) g.box([x, F + 0.13, 0], [x + 0.07, -0.03, 0.022], M.PANEL, 3, 0.2, "zyY", f); };
   const south = onWall([BACK, Y0, 0], [1, 0, 0], [0, 1, 0]), north = onWall([RIGHT, Y1, 0], [-1, 0, 0], [0, -1, 0]), east = onWall([RIGHT, Y0, 0], [0, 1, 0], [-1, 0, 0]);
   along(south, RIGHT - BACK); along(north, RIGHT - BACK); along(east, Y1 - Y0);
   for (let y = Y0 + 0.75; y < Y1; y += 1.42) g.box([BACK, y - 0.09, CEIL - 0.2], [RIGHT, y + 0.09, CEIL], M.BASE, 9, 0.25, "xXZ");       // beams
   for (const x of [-1.3, 2.4]) g.box([x - 0.11, Y0, CEIL - 0.26], [x + 0.11, Y1, CEIL], M.BASE, 9, 0.25, "yYZ");
   // the counter, its brass rail and taps
-  g.box([-2.59, -3, F], [-2.11, 3.8, 0.26], M.PANEL, 0, 0.12, "zZ"); g.lathe([0, 0, 0], [[0, 0], [0, 0]], M.METAL, 0, 3); for (let y = -2.94; y < 3.7; y += 0.62) { g.box([-2.11, y, F + 0.16], [-2.092, y + 0.5, F + 0.2], M.COUNTER, 1, 0.2, "x"); g.box([-2.11, y, 0.12], [-2.092, y + 0.5, 0.16], M.COUNTER, 1, 0.2, "x"); for (const e of [y, y + 0.46]) g.box([-2.11, e, F + 0.2], [-2.092, e + 0.04, 0.12], M.COUNTER, 1, 0.2, "x"); }
-  g.box([-2.67, -3.1, 0.26], [-1.99, 3.9, 0.315], M.COUNTER, 0, 0.1); g.tube([[-1.93, -3, -0.62], [-1.93, 0.4, -0.62], [-1.93, 3.8, -0.62]], 0.02, M.METAL, 0, 10); for (let y = -2.9; y < 3.8; y += 1.1) g.tube([[-1.93, y, -0.62], [-1.93, y, F]], 0.012, M.METAL, 0, 6);
+  g.box([-2.59, -3, F], [-2.11, 3.8, 0.26], M.PANEL, 0, 0.12, "zZ"); g.lathe([0, 0, 0], [[0, 0], [0, 0]], M.METAL, 0, 3); for (let y = -2.94; y < 3.7; y += 0.62) { g.block([-2.11, y, F + 0.16], [-2.090, y + 0.5, F + 0.2], 0.005, M.COUNTER, 1, 0.2, "x"); g.block([-2.11, y, 0.12], [-2.090, y + 0.5, 0.16], 0.005, M.COUNTER, 1, 0.2, "x"); for (const e of [y, y + 0.46]) g.block([-2.11, e, F + 0.2], [-2.090, e + 0.04, 0.12], 0.005, M.COUNTER, 1, 0.2, "x"); g.block([-2.11, y + 0.075, F + 0.235], [-2.096, y + 0.425, 0.085], 0.010, M.PANEL, 3, 0.15, "x"); }
+  g.block([-2.67, -3.1, 0.26], [-1.99, 3.9, 0.315], 0.009, M.COUNTER, 0, 0.1); g.tube([[-1.93, -3, -0.62], [-1.93, 0.4, -0.62], [-1.93, 3.8, -0.62]], 0.02, M.METAL, 0, 10); for (let y = -2.9; y < 3.8; y += 1.1) g.tube([[-1.93, y, -0.62], [-1.93, y, F]], 0.012, M.METAL, 0, 6);
   for (const y of [-0.62, 1.42]) { g.drum(-2.42, y, 0.315, 0.60, 0.028, M.METAL, 0, 14); g.tube([[-2.42, y - 0.24, 0.60], [-2.42, y + 0.24, 0.60]], 0.032, M.METAL, 0, 12); for (const k of [-1, 0, 1]) { g.tube([[-2.42, y + k * 0.17, 0.60], [-2.35, y + k * 0.17, 0.585], [-2.33, y + k * 0.17, 0.53]], 0.009, M.METAL, 0, 7); g.lathe([-2.42, y + k * 0.17, 0.63], [[0.009, 0], [0.017, 0.05], [0.014, 0.13], [0, 0.14]], M.RED, k + 1, 8, true); } }
   for (const y of [-2.3, -1.45, 0.55, 2.35, 3.1]) { g.lathe([-2.2, y, 0.315], [[0.045, 0], [0.045, 0.004], [0, 0.004]], M.LABEL, 3, 14); glass(g, -2.2, y, 0.319); }
   // shelves of bottles against the wall
@@ -178,7 +219,7 @@ function bar(g: Mesh) {
     g.tube([[RIGHT, y, 1.80], [RIGHT - 0.35, y, 1.84], [RIGHT - 0.62, y, 1.80]], 0.008, M.METAL, 0, 7); g.ball([RIGHT - 0.62, y, 1.75], 0.045, M.GLOBE, 0, 14); g.lathe([RIGHT - 0.62, y, 1.755], [[0.085, 0], [0.05, 0.05], [0.018, 0.07]], M.SHADE, 0, 16, true);
     g.box([RIGHT - 2.4, y - 0.32, F], [RIGHT, y + 0.32, F + 0.007], M.MAT, 0, 0.12, "zX"); g.box([RIGHT - 2.42, y - 0.32, F], [RIGHT - 2.37, y + 0.32, F + 0.02], M.METAL, 0, 0.3, "z");
   }
-  const framed = (f: Frame, hw: number, hh: number, m: number, id: number) => { g.box([-hw - 0.035, -hh - 0.035, 0], [hw + 0.035, -hh, 0.03], M.FRAME, 0, 0.3, "z", f); g.box([-hw - 0.035, hh, 0], [hw + 0.035, hh + 0.035, 0.03], M.FRAME, 0, 0.3, "z", f); for (const s of [-hw - 0.035, hw]) g.box([s, -hh, 0], [s + 0.035, hh, 0.03], M.FRAME, 0, 0.3, "zyY", f); g.box([-hw, -hh, 0], [hw, hh, 0.012], m, id, 0.1, "zxXyY", f); };
+  const framed = (f: Frame, hw: number, hh: number, m: number, id: number) => { g.block([-hw - 0.035, -hh - 0.035, 0], [hw + 0.035, -hh, 0.03], 0.008, M.FRAME, 0, 0.3, "z", f); g.block([-hw - 0.035, hh, 0], [hw + 0.035, hh + 0.035, 0.03], 0.008, M.FRAME, 0, 0.3, "z", f); for (const s of [-hw - 0.035, hw]) g.block([s, -hh, 0], [s + 0.035, hh, 0.03], 0.008, M.FRAME, 0, 0.3, "zyY", f); g.box([-hw, -hh, 0], [hw, hh, 0.012], m, id, 0.1, "zxXyY", f); };
   framed(onWall([RIGHT, 0.6, 0.98], [0, 1, 0], [-1, 0, 0]), 0.26, 0.37, M.SLATE, 0); for (let i = 0; i < 2; i++) framed(onWall([RIGHT, 3.3 + 0.95 * i, 0.95], [0, 1, 0], [-1, 0, 0]), 0.28, 0.38, M.PICTURE, 6 + i);
   const d = onWall([RIGHT, -3.35, 0.28], [0, 1, 0], [-1, 0, 0]); g.box([-0.54, -1.08, 0], [-0.45, 1.09, 0.06], M.FRAME, 0, 0.3, "zy", d); g.box([0.45, -1.08, 0], [0.54, 1.09, 0.06], M.FRAME, 0, 0.3, "zy", d); g.box([-0.45, 1.04, 0], [0.45, 1.09, 0.06], M.FRAME, 0, 0.3, "zxX", d);
   g.box([-0.45, -1.08, 0], [0.45, 1.04, 0.052], M.DOOR, 0, 0.12, "zy", d); g.ball([RIGHT - 0.09, -2.97, 0.20], 0.032, M.METAL, 0, 12); g.box([-0.19, 1.195, 0], [0.19, 1.365, 0.06], M.EXIT, 0, 0.1, "z", d);
@@ -246,7 +287,7 @@ function arena(g: Mesh) {
     const y = 0.02 + 1.08 * s, f: Frame = (v) => [-2.25 + v[0], y + v[1], F + v[2]]; g.box([-0.24, -0.25, 0.38], [0.24, 0.25, 0.47], M.CHAIR, 1, 0.15, "", f); g.box([-0.28, -0.25, 0.45], [-0.21, 0.25, 0.98], M.CHAIR, 1, 0.15, "", f); for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) g.drum(-2.25 + a, y + b, F, F + 0.38, 0.014, M.METAL, 2, 8);
   }
   g.lathe([-2.25, 0.56, F], [[0, 0.508], [0.2, 0.508], [0.2, 0.532], [0, 0.532]], M.COUNTER, 0, 24); g.drum(-2.25, 0.56, F, F + 0.51, 0.02, M.METAL, 2, 10); g.drum(-2.25, 0.56, F, F + 0.02, 0.15, M.METAL, 2, 18); for (const q of [-0.08, 0.08]) glass(g, -2.21, 0.56 + q, F + 0.532, 0.0);
-  lamps(g, 0, 6);
+  plainLamps(g, 0, 6);
 }
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], unitOf = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
 

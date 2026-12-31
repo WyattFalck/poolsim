@@ -2,10 +2,11 @@
 import { CUES, PATTERNS, type CueLook } from "./cue";
 import { isBallSet, type BallSet } from "./balls";
 import { isTable, type TableStyle } from "./tables";
+import type { Quality } from "./eye";
 import type { Kind } from "./rules";
 import { emptyStats, type Stats } from "./stats";
 
-export interface Look { game: Kind; table: TableStyle; balls: BallSet; cue: CueLook }
+export interface Look { game: Kind; table: TableStyle; balls: BallSet; cue: CueLook; graphics: Quality }
 
 function read(key: string): Record<string, unknown> {
   try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? "{}"); return v && typeof v === "object" ? (v as Record<string, unknown>) : {}; }
@@ -20,7 +21,7 @@ export function loadLook(): Look {
   for (const k of ["shaft", "butt", "wrap", "accent", "tip"] as const) if (/^#[0-9a-f]{6}$/i.test(String(given[k]))) cue[k] = given[k]!;
   if (PATTERNS.includes(given.pattern!)) cue.pattern = given.pattern!;
   const game = (["eight", "nine", "straight"] as const).find((k) => k === saved.game) ?? "eight";
-  return { game, table: isTable(saved.table) ? saved.table : "blue", balls: isBallSet(saved.balls) ? saved.balls : "black", cue };
+  return { game, table: isTable(saved.table) ? saved.table : "blue", balls: isBallSet(saved.balls) ? saved.balls : "black", cue, graphics: (["best", "fast"] as const).find((k) => k === saved.graphics) ?? "auto" };
 }
 export const saveLook = (look: Look) => write("poolsim.look", look);
 

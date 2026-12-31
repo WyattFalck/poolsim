@@ -58,7 +58,7 @@ export function joint(a: Vec, c: Vec, one: number, two: number, way: Vec): [Vec,
 }
 
 /** Half the thickness of a cue this far from its tip, as a share of its length. */
-const cueThick = (k: number) => mix(0.0062, 0.0150, clamp(k));
+const cueThick = (k: number) => mix(0.0068, 0.0150, clamp(k));
 /** A hand closed round something: `at` on its middle line, `thumb` along it to the side the thumb is on, r its half thickness. The palm lies against it. */
 function grasp(shoulder: Vec, at: Vec, thumb: Vec, r: number, right: boolean, one: number, two: number, way: Vec): { elbow: Vec; hand: Vec; held: Vec } {
   let palm = at, out: Vec = [0, 0, 0], arm = joint(shoulder, palm, one, two, way);
@@ -123,8 +123,12 @@ export function stand(x: number, y: number, dir: number, t: number, seed: number
   if (e.behind) { left = at(-0.17, -0.05, 0.93); right = at(-0.17, 0.05, 0.95); }
   if (e.talk) { const g = Math.max(0, drift(t * 1.7, seed + 1)); left = at(0.12 + 0.16 * g, -0.22, 0.86 + 0.34 * g + 0.03 * Math.sin(t * 5 + seed)); }
   if (e.hold === "glass") { const c = (t + seed * 3.7) % 11, up = ease(c / 1.1) * ease((3.6 - c) / 1.0); sip = up; right = at(0.27, 0.13, 1.10 + breath); }
-  const cue: [Vec, Vec] = [at(0.20, 0.30, 1.44), at(0.24, 0.32, 0.02)], f: Vec = [Math.cos(dir), Math.sin(dir), 0];
-  if (e.hold === "cue") right = at(0.22, 0.31, 1.02 + breath);
+  const cue: [Vec, Vec] = [at(0.20, 0.30, 1.49), at(0.24, 0.32, 0.02)], f: Vec = [Math.cos(dir), Math.sin(dir), 0];
+  if (e.hold === "cue") {
+    right = at(0.22, 0.31, 1.02 + breath);
+    // Now and then they chalk the tip, tilting the cue in and turning the chalk on it.
+    const c = (t + seed * 5.3) % 17, k = ease(c / 0.9) * ease((4.2 - c) / 0.9); if (k > 0) { cue[0] = blend(cue[0], at(0.34, 0.08, 1.41), k); cue[1] = blend(cue[1], at(0.26, 0.34, 0.02), k); right = blend(right, blend(cue[0], cue[1], 0.42), k); const turn = Math.sin(t * 9) * 0.012 * k; left = blend(left, add(cue[0], [turn, Math.cos(t * 9) * 0.012 * k, 0.012]), k); }
+  }
   return { x: X, y: Y, dir, drop: 0.012 + breath, bend: 0.03 + (e.talk ? 0.03 : 0), twist: drift(t * 0.5, seed + 7) * 0.10,
     hands: [left, right], feet: [at(0.02, -0.13, 0.075), at(0.05, 0.13, 0.075)], look: [Math.cos(dir + turn), Math.sin(dir + turn), -0.06 + 0.06 * drift(t * 0.7, seed + 5)], hold: e.hold ?? "none", sip, cue, tilt: 0, elbow: [-f[1] * 0.55 - f[0] * 0.45, f[0] * 0.55 - f[1] * 0.45, -1], flat: 0 };
 }
@@ -157,14 +161,14 @@ export function shooting(ball: Vec, dir: number, tip: Vec, butt: Vec, mid: Vec =
   const edge = Math.max(reach, outside(beside, dir, mid)), far = clamp((edge - 0.75) / 0.6), full = clamp((edge - 1.6) / 0.5), over = clamp((edge - 1.9) / 0.3), back = Math.max(0.92, edge + mix(0.20, 0.12, far) - 0.07 * full - 0.16 * over), x = beside[0] - f[0] * back, y = beside[1] - f[1] * back;
   const at = (a: number, s: number, z: number) => local(x, y, dir, a, s, z), along = unit(sub(butt, tip)), drawn = Math.hypot(tip[0] - ball[0], tip[1] - ball[1]) - 0.036;
   /** The place on the cue this far behind the ball, before the cue is drawn back; it moves with the cue. */
-  const on = (d: number) => add(tip, along, clamp(d - 0.036, 0, 1.40));
+  const on = (d: number) => add(tip, along, clamp(d - 0.036, 0, PHYS.CUE - 0.02));
   const pose: Pose = { x, y, dir, drop: mix(0.045, -0.055, over), bend: mix(1.03, 1.38, far), twist: mix(0.62, -0.35, full), tilt: mix(0.50, 0.30, far) - 0.24 * full, elbow: add([-f[0] * 0.35, -f[1] * 0.35, 0.40], [-f[1], f[0], 0], 1), flat: 1,
     hands: [tip, tip], feet: [at(mix(0.20, -0.17, over), -0.16, 0.075 + 0.05 * over), at(mix(-0.27, -0.33, over), 0.10, 0.075 + 0.05 * over)], look: [f[0], f[1], -0.10], hold: "cue", cue: [tip, butt] };
   // The feet stay on the floor beside the table: they go no further in than its overhang.
   for (const v of pose.feet) for (let i = 0; i < 40 && Math.abs(v[0] - mid[0]) < 1.26 - 0.08 && Math.abs(v[1] - mid[1]) < 0.70 - 0.08; i++) { v[0] -= f[0] * 0.02; v[1] -= f[1] * 0.02; }
   const { shoulders } = trunk(pose), behind = (v: Vec) => (ball[0] - v[0]) * f[0] + (ball[1] - v[1]) * f[1];
   // The left hand lies beside the cue, which runs in the V between its thumb and first finger.
-  pose.hands = [add(add(on(Math.max(0.24, behind(shoulders[0]) - 0.50) - drawn), [-f[1], f[0], 0], -0.030), [0, 0, -0.018]), on(Math.min(1.40, behind(shoulders[1]) + mix(0.20, 0.10, far)))];
+  pose.hands = [add(add(on(Math.max(0.24, behind(shoulders[0]) - 0.50) - drawn), [-f[1], f[0], 0], -0.030), [0, 0, -0.018]), on(Math.min(PHYS.CUE - 0.02, behind(shoulders[1]) + mix(0.20, 0.10, far)))];
   return pose;
 }
 /** How far behind the ball the outer edge of the table is. */
@@ -176,7 +180,7 @@ export function between(a: Pose, b: Pose, t: number): Pose {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const two = (p: [Vec, Vec], q: [Vec, Vec]): [Vec, Vec] => [blend(p[0], q[0], t), blend(p[1], q[1], t)];
-  const cue = two(a.cue, b.cue); cue[1] = add(cue[0], unit(sub(cue[1], cue[0])), 1.42);       // it does not shrink on the way
+  const cue = two(a.cue, b.cue); cue[1] = add(cue[0], unit(sub(cue[1], cue[0])), PHYS.CUE);       // it does not shrink on the way
   const hands = two(a.hands, b.hands), along = (p: Pose, i: number) => size(sub(p.hands[i], p.cue[0]));
   if (a.hold === "cue" && b.hold === "cue") hands[1] = add(cue[0], unit(sub(cue[1], cue[0])), mix(along(a, 1), along(b, 1), t));      // the right hand never lets go
   return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), dir: a.dir + wrap(b.dir - a.dir) * t, drop: mix(a.drop, b.drop, t), bend: mix(a.bend, b.bend, t), twist: mix(a.twist, b.twist, t),

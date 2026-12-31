@@ -247,7 +247,7 @@ export class Npc {
   /** Walk to the shot, get down, feather the cue a few times, and play it. */
   private *shoot(g: Game): Task {
     g.playing = this; const s = g.shot!, ball: Vec = [g.cue.x, g.cue.y + g.y, 0], up = 0.075;
-    const lie = (drawn: number) => { const b: Vec = [-Math.cos(s.angle), -Math.sin(s.angle), up], tip: Vec = [ball[0] + b[0] * (0.036 + drawn), ball[1] + b[1] * (0.036 + drawn), R + up * drawn]; return shooting(ball, s.angle, tip, [tip[0] + b[0] * 1.42, tip[1] + b[1] * 1.42, tip[2] + b[2] * 1.42], g.mid); };
+    const lie = (drawn: number) => { const b: Vec = [-Math.cos(s.angle), -Math.sin(s.angle), up], tip: Vec = [ball[0] + b[0] * (0.036 + drawn), ball[1] + b[1] * (0.036 + drawn), R + up * drawn]; return shooting(ball, s.angle, tip, [tip[0] + b[0] * PHYS.CUE, tip[1] + b[1] * PHYS.CUE, tip[2] + b[2] * PHYS.CUE], g.mid); };
     const over = lie(0), spot = { x: over.x, y: over.y };
     while (Math.abs(spot.x - g.mid[0]) < 1.30 && Math.abs(spot.y - g.mid[1]) < 0.74) { spot.x -= Math.cos(s.angle) * 0.02; spot.y -= Math.sin(s.angle) * 0.02; }      // stands clear of the rail before leaning over it
     yield* this.walk(spot, "cue", 1.25);
