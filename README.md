@@ -5,7 +5,9 @@ no account, login or server.
 
 ## Play
 
-Build the game once (see [Development](#development)), then open `dist/index.html` with a double-click. The whole
+**[Play it in your browser](https://wyattfalck.github.io/poolsim/)**
+
+To have your own copy, build the game once (see [Development](#development)), then open `dist/index.html` with a double-click. The whole
 game is in that one file: copy it to another computer, or put it on any web host, GitHub Pages included. Offline it
 uses a plainer font.
 
