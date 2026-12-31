@@ -1,6 +1,6 @@
 /* The view from behind the cue. Everything is traced in game/eye.glsl; this file feeds it and moves the camera. */
 import { SETS, type BallSet, type Paint } from "./balls";
-import { paintCue, type CueLook } from "./cue";
+import { loadPaint, type CueLook } from "./cue";
 import { PHYS, POCKETS, type Ball } from "./physics";
 import type { GuideLines, Scene } from "./render";
 import type { Potted } from "./pockets";
@@ -21,11 +21,12 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** How steeply the cue is held: just enough to clear the cushion behind the ball. */
+/** How steeply the cue is held: just enough to clear the cushion behind the ball, and the wood behind that. */
 function slope(x: number, y: number, angle: number): number {
   const bx = -Math.cos(angle), by = -Math.sin(angle);
   const back = Math.min(bx > 0 ? (W - x) / bx : bx < 0 ? -x / bx : 9, by > 0 ? (H - y) / by : by < 0 ? -y / by : 9);
-  return Math.max(0.07, Math.min(0.35, 0.034 / (back + 0.05)));
+  const wood = Math.min(bx ? (bx > 0 ? W + 0.05 - x : x + 0.05) / Math.abs(bx) : 9, by ? (by > 0 ? H + 0.05 - y : y + 0.05) / Math.abs(by) : 9);
+  return Math.max(0.07, Math.min(0.35, Math.max(0.034 / (back + 0.05), 0.0325 / wood + 0.006)));
 }
 
 /** How people and reflections are lit in each place: about where the walls are, light from all round, and the sun. */
@@ -238,9 +239,7 @@ export class EyeView {
     const key = JSON.stringify(look);
     if (key === this.cueKey) return;
     this.cueKey = key;
-    const c = document.createElement("canvas"), x = c.getContext("2d")!;
-    c.width = 1024; c.height = 32; x.translate(0, 16); paintCue(x, look, 1024, 16, 16);
-    gl.activeTexture(gl.TEXTURE2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.activeTexture(gl.TEXTURE2); loadPaint(gl, look);
   }
 
   /** Ask the head to move by this much more, staying within REACH. */

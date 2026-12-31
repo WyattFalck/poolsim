@@ -160,7 +160,7 @@ function takeBreak() {
 function endBreak() { if (!away) return; away.cancel(); away.room.guest = null; away = null; }
 /** The cue on the table is theirs once they are down on the shot; until then they carry it. */
 const settled = () => opponent.low > 0.97;
-const guest = (cueShown: boolean): Person | null => theirPose && game.phase !== 'menu' ? { pose: cueShown && computer() ? { ...theirPose, hold: 'none' } : theirPose, outfit: OPPONENT[look.table], light: [W / 2, H / 2, 1.3, 1.5], seed: 4, blink: blinking(clock, 4), face: expression(theirPose, clock, 4, mood, clock - moodAt) } : null;
+const guest = (cueShown: boolean): Person | null => theirPose && game.phase !== 'menu' ? { pose: cueShown && computer() ? { ...theirPose, drawn: true } : theirPose, outfit: OPPONENT[look.table], light: [W / 2, H / 2, 1.3, 1.5], seed: 4, blink: blinking(clock, 4), face: expression(theirPose, clock, 4, mood, clock - moodAt) } : null;
 function start(mode: Mode, level = game.level, which: Kind = look.game) {
   sound.wake();
   game.mode = mode; game.level = level; started = true; gameSeconds = 0; stats.run = 0;

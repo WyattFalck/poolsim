@@ -39,6 +39,7 @@ const vec3 WARM = vec3(1.0, 0.8, 0.55);
 float when = 0.0;                // the moment within the shutter, -0.5 to 0.5
 vec3 lampAt(int i) { return vec3(W * (i == 0 ? 0.18 : i == 1 ? 0.5 : 0.82), H * 0.5, 0.98); }
 #include wear
+#include cue
 float sat(float t) { return clamp(t, 0.0, 1.0); }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
@@ -295,24 +296,37 @@ vec3 scene(vec3 rd, float pixel, out float far) {
   return beyond.rgb;
 }
 
+/** Where a ray meets the cue: a long cone, with a domed leather tip and a rounded rubber end. s: how far from the tip; n: the way its surface faces. */
+float cueHit(vec3 rd, out float s, out vec3 n) {
+  const float g = (CUE_THICK - CUE_THIN) / CUE_LONG, TIP = 0.0085, END = 0.022; n = vec3(0, 0, 1); s = 0.0;
+  // Reckoned from where the ray passes nearest to it, since the cue is so thin for its distance.
+  vec3 w = eye - tip; float b = dot(rd, along), k = max(1.0 - b * b, 1e-5), mid = clamp((dot(along, w) - b * dot(rd, w)) / k, 0.0, CUE_LONG), t0 = b * mid - dot(rd, w);
+  vec3 o = w + rd * t0; float e = dot(along, o); vec3 q = o - along * e, v = rd - along * b; float r = CUE_THIN + g * e, best = 1e9;
+  if (dot(q, q) > 0.0016) return best;
+  float A = dot(v, v) - g * g * b * b, B = dot(q, v) - g * b * r, C = dot(q, q) - r * r, D = B * B - A * C;
+  if (D > 0.0 && A > 1e-6) { float t = (-B - sqrt(D)) / A, at = e + b * t; if (at > 0.0034 && at < CUE_LONG - 0.0059 && t0 + t > 0.02) { best = t0 + t; s = at; n = normalize(q + v * t - along * g * (r + g * b * t)); } }
+  for (int i = 0; i < 2; i++) {
+    float size = i == 0 ? TIP : END, place = i == 0 ? TIP : CUE_LONG - END; vec3 x = o - along * place; float B = dot(x, rd), D = B * B - dot(x, x) + size * size; if (D < 0.0) continue;
+    float t = -B - sqrt(D), at = e + b * t; if (t0 + t > 0.02 && t0 + t < best && (i == 0 ? at <= 0.0034 : at >= CUE_LONG - 0.0059)) { best = t0 + t; s = at; n = (x + rd * t) / size; }
+  }
+  return best;
+}
+vec3 cueColor(vec3 rd, vec3 p, float s, vec3 n, float px) {
+  vec3 u = normalize(cross(along, vec3(0, 0, 1))), v = cross(along, u); Cue q = cueAt(stick, clamp(s, 0.0, CUE_LONG), atan(dot(n, v), dot(n, u)) / (2.0 * PI), n, along, px); n = q.n;
+  vec3 m = reflect(rd, n), lit = vec3(0.075 + 0.055 * n.z), shine = m.z > 0.0 ? room(p, m) * 0.8 : cloth * 0.12; float f = q.polish * (0.045 + 0.75 * pow(1.0 - sat(-dot(rd, n)), 5.0));
+  for (int j = 0; j < 3; j++) { vec3 l = lampAt(j) - p; float d = length(l); l /= d; lit += WARM * 0.66 * max(0.0, l.z) / (d * d) * pow(max(0.0, dot(n, l)), 1.6); vec2 h = p.xy + m.xy * (0.98 - p.z) / max(m.z, 0.03) - lampAt(j).xy; if (m.z > 0.03) shine += WARM * 14.0 * smoothstep(0.19, 0.10, length(h)); }
+  // What the cloth throws back up at it, less where its own shadow lies close below.
+  vec2 over = max(abs(p.xy - vec2(W, H) * 0.5) - vec2(W, H) * 0.5, 0.0); lit += cloth * 0.35 * (0.5 - 0.5 * n.z) * smoothstep(0.0, 0.05, p.z) * exp(-dot(over, over) * 20.0);
+  return q.color * lit * 1.25 + shine * f;
+}
+
 float depth = -1.0;
 vec3 trace(vec2 at, float pixel) {
   vec3 rd = normalize(ahead + right * at.x + up * at.y); float t, near = 1e9; int hit = -1;
   vec3 c = scene(rd, pixel, t);
   for (int i = 0; i < count; i++) { float k = ballHit(eye, rd, balls[i].xyz + speed[i] * when); if (k < near) { near = k; hit = i; } }
   if (hit >= 0 && near < t) { t = near; c = ballColor(hit, eye + rd * near - speed[hit] * when, rd, pixel * near); }
-  if (cueOn) {                                                       // the cue is thin: where the ray passes closest to its axis
-    vec3 w = eye - tip; float b = dot(rd, along), d = dot(rd, w), e = dot(along, w), k = 1.0 - b * b;
-    float s = clamp((e - b * d) / max(k, 1e-6), 0.0, LONG), ray = b * s - d; vec3 gap = eye + rd * ray - tip - along * s;
-    float r = mix(0.0064, 0.0145, s / LONG), off = length(gap);
-    if (off < r && ray > 0.02 && ray - r < t) {
-      t = ray; vec3 side = normalize(cross(along, rd)); float v = dot(gap, side) / r;
-      vec3 q = pow(textureLod(stick, vec2(s / LONG, 0.5 + 0.47 * v), 0.0).rgb, vec3(2.2));
-      vec3 facing = normalize(along * b - rd), n = normalize(side * v + facing * sqrt(max(0.0, 1.0 - v * v))), at_ = tip + along * s + n * r, m = reflect(rd, n); float polish = smoothstep(0.012, 0.03, s), f = polish * (0.045 + 0.75 * pow(1.0 - sat(-dot(rd, n)), 5.0)); vec3 lit = vec3(0.13 + 0.05 * n.z), shine = m.z > 0.0 ? room(at_, m) * 0.8 : cloth * 0.12;
-      for (int j = 0; j < 3; j++) { vec3 l = lampAt(j) - at_; float d = length(l); l /= d; lit += WARM * 0.62 * max(0.0, l.z) / (d * d) * max(0.0, dot(n, l)); vec2 h = at_.xy + m.xy * (0.98 - at_.z) / max(m.z, 0.03) - lampAt(j).xy; if (m.z > 0.03) shine += WARM * 14.0 * smoothstep(0.19, 0.10, length(h)); }
-      lit += cloth * 0.35 * (0.5 - 0.5 * n.z); c = q * lit * 1.25 + shine * f;
-    }
-  }
+  if (cueOn) { vec3 n; float s, k = cueHit(rd, s, n); if (k < t) { t = k; c = cueColor(rd, eye + rd * k, s, n, pixel * k); } }
   vec4 before = texelFetch(world, ivec2(gl_FragCoord.xy), 0); if (before.a <= t) { t = before.a; c = before.rgb; } else c *= key;      // something stands in front, or there is only the room
   if (depth < 0.0) depth = t;
   return c;

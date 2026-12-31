@@ -3,10 +3,11 @@ import { Figure, type Bone, type Move } from "./figure";
 import type { Person, Vec } from "./people";
 import { Program } from "./program";
 import type { Camera } from "./scenery";
+import { CUES, loadPaint } from "./cue";
 import figuresSource from "./figures.glsl?raw";
 
 const FILES = import.meta.glob<string>("./assets/people/*.{body,webp}", { eager: true, query: "?url", import: "default" });
-const BONES = 76, UNIT = { skin: 12, bumps: 13, dark: 14 } as const, SHADE = 768;
+const BONES = 76, UNIT = { skin: 12, bumps: 13, dark: 14, stick: 15 } as const, SHADE = 768;
 const CORNER = `in vec3 p; in vec2 t; in vec3 n; in uvec4 who; in vec4 much; out vec3 at, normal; out vec2 uv; flat out int piece;
 uniform vec4 bone[${BONES * 3}]; uniform vec3 eye, right, up, ahead, propA, propB; uniform vec2 lens, shift, thick; uniform int part; uniform bool shading; uniform mat4 sunward;
 void main() {
@@ -24,15 +25,16 @@ void main() {
 interface Body { figure: Figure; array: WebGLVertexArrayObject; parts: number[]; skins: WebGLTexture[]; bumps: (WebGLTexture | null)[]; flesh: Vec; ready: boolean }
 
 export class Figures {
-  private bodies = new Map<string, Body | null>(); private look: Program; private shade: Program; private stick: WebGLVertexArrayObject; private sticks = 0;
+  private paint: WebGLTexture; private bodies = new Map<string, Body | null>(); private look: Program; private shade: Program; private stick: WebGLVertexArrayObject; private sticks = 0;
   private dark: { f: WebGLFramebuffer; t: WebGLTexture }; private flat = new Float32Array(BONES * 12);
   constructor(private gl: WebGL2RenderingContext) {
     const inputs = ["p", "t", "n", "who", "much"];
-    this.look = new Program(gl, figuresSource, (p) => { gl.uniform1i(p.u("skin"), UNIT.skin); gl.uniform1i(p.u("bumps"), UNIT.bumps); gl.uniform1i(p.u("dark"), UNIT.dark); gl.uniform1i(p.u("deep"), 7); }, CORNER, inputs);
+    this.look = new Program(gl, figuresSource, (p) => { gl.uniform1i(p.u("skin"), UNIT.skin); gl.uniform1i(p.u("bumps"), UNIT.bumps); gl.uniform1i(p.u("dark"), UNIT.dark); gl.uniform1i(p.u("stick"), UNIT.stick); gl.uniform1i(p.u("deep"), 7); }, CORNER, inputs);
     this.shade = new Program(gl, "precision highp float; void main() {}", () => {}, CORNER, inputs);
     const f = gl.createFramebuffer(), t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.dark); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADE, SHADE);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dark = { f, t };
+    gl.activeTexture(gl.TEXTURE0 + UNIT.stick); gl.bindTexture(gl.TEXTURE_2D, this.paint = gl.createTexture()); loadPaint(gl, CUES.House);
     // a round stick of length and thickness 1
     const v: number[] = [], N = 20, ring = (a: number, z: number, n: number, r = 1) => v.push(r * Math.cos(a), r * Math.sin(a), z, n);
     for (let i = 0; i < N; i++) { const a = i / N * 2 * Math.PI, b = (i + 1) / N * 2 * Math.PI; for (const [x, z] of [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]) ring(x, z, 0); for (const z of [0, 1]) { ring(a, z, z * 2 - 1); ring(b, z, z * 2 - 1); ring(0, z, z * 2 - 1, 0); } }
@@ -83,6 +85,7 @@ export class Figures {
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0 + UNIT.dark); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.dark.f); gl.viewport(0, 0, SHADE, SHADE); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.shade.p); pass(this.shade, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, more.target); gl.viewport(0, 0, more.w, more.h); gl.enable(gl.SCISSOR_TEST); gl.scissor(...more.box); gl.clear(gl.DEPTH_BUFFER_BIT); gl.activeTexture(gl.TEXTURE0 + UNIT.dark); gl.bindTexture(gl.TEXTURE_2D, this.dark.t);
+    gl.activeTexture(gl.TEXTURE0 + UNIT.stick); gl.bindTexture(gl.TEXTURE_2D, this.paint);      // the film stage uses that unit too
     const f = this.look; gl.useProgram(f.p); for (const q of ["eye", "right", "up", "ahead"] as const) gl.uniform3fv(f.u(q), c[q]); gl.uniform2f(f.u("lens"), c.lens[0], c.lens[1]); gl.uniform2fv(f.u("shift"), c.shift ?? [0, 0]);
     for (const q of ["cloth", "air", "sun"] as const) gl.uniform3fv(f.u(q), more[q]); gl.uniform3fv(f.u("tint"), p.outfit.tint ?? [1, 1, 1]); gl.uniform3fv(f.u("flesh"), b.flesh); gl.uniform4fv(f.u("lampA"), p.light); gl.uniform4fv(f.u("lampB"), p.light2 ?? [0, 0, 2, 0]);
     gl.uniform1i(f.u("host"), Number(more.host)); gl.uniform1i(f.u("plain"), Number(more.plain)); for (const q of ["strength", "key", "frame"] as const) gl.uniform1f(f.u(q), more[q]);

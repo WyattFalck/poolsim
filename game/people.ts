@@ -40,6 +40,7 @@ export interface Pose {
   hold: "none" | "cue" | "glass" | "dart";
   sip?: number;                                // how far the glass is raised to the mouth and tipped, 0 to 1
   cue: [Vec, Vec];                             // tip and butt
+  drawn?: boolean;                             // the cue in their hands is drawn with the table, not with them
   yawn?: number;                               // 0 to 1
   talk?: number;                               // how much they are chatting, 0 to 1
 }
@@ -111,7 +112,7 @@ export function fill(into: Float32Array, row: number, { pose: p, outfit: o, ligh
   const put = (i: number, v: readonly number[], w = 0) => into.set([v[0], v[1], v[2], w], (row * TEXELS + i) * 4);
   j.forEach((v, i) => put(i, v, [o.girth ?? 1, o.fem ? 1 : 0, o.beard ?? 0, o.glasses ? 1 : 0][i] ?? 0));
   put(16, look, STYLES.indexOf(o.style)); put(17, o.shirt, TOPS.indexOf(o.top)); put(18, o.legs, o.hat ? 1 : 0); put(19, o.skin); put(20, o.hair);
-  put(21, o.inner); put(22, item, { none: 0, cue: 1, glass: 2, dart: 3 }[p.hold]); put(23, axis); put(24, light, light[3]);
+  put(21, o.inner); put(22, item, p.drawn ? 0 : { none: 0, cue: 1, glass: 2, dart: 3 }[p.hold]); put(23, axis); put(24, light, light[3]);
   put(26, light2 ?? light, light2 ? light2[3] : 0); put(27, across); put(28, [p.flat, seed ?? 0, blink ?? 0]); put(29, gripR, thickR); put(30, gripL);
 }
 
@@ -204,6 +205,8 @@ function lying(ball: Vec, dir: number, tip: Vec, butt: Vec, mid: Vec): Pose {
   // The right elbow is behind the shoulder and a little out, with the forearm hanging from it to the cue; the left arm is nearly straight.
   // The left hand lies beside the cue, which runs in the V between its thumb and first finger.
   pose.hands = [add(add(on(Math.max(0.24, behind(shoulders[0]) - 0.60) - drawn), [-f[1], f[0], 0], -0.030), [0, 0, -0.018]), on(Math.min(PHYS.CUE - 0.02, behind(shoulders[1]) + mix(0.33, 0.27, far)))];
+  // At a cushion the hand rests on the rail.
+  const l = pose.hands[0], out = Math.max(Math.abs(l[0] - mid[0]) - W / 2, Math.abs(l[1] - mid[1]) - H / 2); l[2] = Math.max(l[2], mix(0.004, 0.054, clamp(out / 0.05 + 0.8)));
   return pose;
 }
 /** How far behind the ball the outer edge of the table is. */
@@ -216,8 +219,15 @@ export function between(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   const two = (p: [Vec, Vec], q: [Vec, Vec]): [Vec, Vec] => [blend(p[0], q[0], t), blend(p[1], q[1], t)];
   const cue = two(a.cue, b.cue); cue[1] = add(cue[0], unit(sub(cue[1], cue[0])), PHYS.CUE);       // it does not shrink on the way
-  const hands = two(a.hands, b.hands), along = (p: Pose, i: number) => size(sub(p.hands[i], p.cue[0]));
-  if (a.hold === "cue" && b.hold === "cue") hands[1] = add(cue[0], unit(sub(cue[1], cue[0])), mix(along(a, 1), along(b, 1), t));      // the right hand never lets go
+  const hands = two(a.hands, b.hands);
+  if (a.hold === "cue" && b.hold === "cue") {
+    // The right hand never lets go: it carries the cue, which turns in it. Getting down on a shot they level the cue before it goes out over the
+    // table, and getting up they bring it back before standing it up; the left hand goes over the rail.
+    const way = (p: Pose) => unit(sub(p.cue[0], p.cue[1])), along = (p: Pose) => dot(sub(p.cue[0], p.hands[1]), way(p)), down = b.flat - a.flat, much = clamp(Math.abs(down) * 2 - 1), over = Math.sin(Math.PI * t) * much;
+    const turned = mix(t, down > 0 ? ease(t / 0.5) : 1 - ease((1 - t) / 0.5), much), carried = mix(t, down > 0 ? ease((t - 0.12) / 0.88) : 1 - ease((1 - t - 0.12) / 0.88), much), to = unit(blend(way(a), way(b), turned));
+    hands[1] = add(blend(a.hands[1], b.hands[1], carried), [0, 0, 0.10 * over]); hands[0] = add(hands[0], [0, 0, 0.16 * over]);
+    cue[0] = add(hands[1], to, mix(along(a), along(b), t)); cue[1] = add(cue[0], to, -PHYS.CUE);
+  }
   return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), dir: a.dir + wrap(b.dir - a.dir) * t, drop: mix(a.drop, b.drop, t), bend: mix(a.bend, b.bend, t), twist: mix(a.twist, b.twist, t),
     tilt: mix(a.tilt, b.tilt, t), elbow: blend(a.elbow, b.elbow, t), flat: mix(a.flat, b.flat, t),
     hands, feet: two(a.feet, b.feet), look: unit(blend(a.look, b.look, t)), hold: b.hold, sip: mix(a.sip ?? 0, b.sip ?? 0, t), talk: mix(a.talk ?? 0, b.talk ?? 0, t), cue };
@@ -285,7 +295,7 @@ export class Opponent {
   /** Seconds to get to a shot and settle over it. */
   timeTo(shot: Shot3): number {
     const goal = shooting(shot.ball, shot.dir, shot.tip, shot.butt), s = nearestOnWalkway(goal.x, goal.y);
-    return Math.min(3.2, Math.abs(shortWay(this.where, s)) / PACE + 0.3) + 0.75;
+    return Math.min(3.2, Math.abs(shortWay(this.where, s)) / PACE + 0.3) + 1.1;
   }
   /** Where to wait during your shot: far enough off for you to see their face, and to one side of where you look. They stay put unless it is the start of your turn or you come near. */
   static waiting(you: { x: number; y: number; aim: number }, now: number, start = false): number {
@@ -313,7 +323,7 @@ export class Opponent {
     const to = close ? shot!.dir : moving > 0.35 ? way : facing;
     this.dir += wrap(to - this.dir) * (1 - Math.exp(-dt * 7));
     this.step += Math.hypot(this.x - ox, this.y - oy) * 4.3;
-    this.low = clamp(this.low + (over && down && close && Math.abs(this.speed) < 0.6 ? dt / 0.75 : -dt / 0.6));
+    this.low = clamp(this.low + (over && down && close && Math.abs(this.speed) < 0.6 ? dt / 1.1 : -dt / 0.9));
     const pose = stand(this.x, this.y, this.dir, t, 4, { hold: "cue", look: moving > 0.35 ? 0 : wrap(facing - this.dir) * 0.6 });
     stride(pose, this.step, moving);
     // Left standing for a while, they do one small thing or another.

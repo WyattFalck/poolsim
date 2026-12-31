@@ -1,5 +1,6 @@
 import personSource from "./person.glsl?raw";
 import { M } from "./place";
+import cueSource from "./cue.glsl?raw";
 import wearSource from "./wear.glsl?raw";
 
 const FLAT = "in vec2 p; void main() { gl_Position = vec4(p, 0, 1); }";
@@ -12,7 +13,7 @@ export class Program {
   /** Starts the browser compiling it, which can take seconds; ask `ready` before use. */
   constructor(private gl: WebGL2RenderingContext, source: string, private first: (p: Program) => void, corner = FLAT, inputs = ["p"]) {
     const p = this.p = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, corner], [gl.FRAGMENT_SHADER, source.replace("#include person", () => personSource).replace("#include kinds", KINDS).replace("#include wear", () => wearSource)]] as const) {
+    for (const [type, text] of [[gl.VERTEX_SHADER, corner], [gl.FRAGMENT_SHADER, source.replace("#include person", () => personSource).replace("#include kinds", KINDS).replace("#include wear", () => wearSource).replace("#include cue", () => cueSource)]] as const) {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, "#version 300 es\n" + text); gl.compileShader(s); gl.attachShader(p, s); this.shaders.push(s);
     }

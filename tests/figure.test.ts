@@ -28,6 +28,9 @@ describe("modelled people", () => {
       expect(far(v, held!.a.map((k, i) => k + d[i] * t) as Vec), `${name} ${what}`).toBeLessThan(what === "sip" ? 0.085 : 0.07);
     }
   });
+  it("grip the cue the same whether it is drawn with them or with the table", () => {
+    for (const name of names) { const f = figure(name), a = f.pose(person(POSES.shoot)), b = f.pose(person({ ...POSES.shoot, drawn: true })); expect(b.held).toBeNull(); expect(a.held).not.toBeNull(); expect(b.moves).toEqual(a.moves); }
+  });
   it("narrow their eyes over a shot, shut one for a dart, and take a shot well or badly", () => {
     expect(expression(POSES.shoot, 5, 4).squint).toBeGreaterThan(0.6); expect(expression(POSES.stand, 5, 4).squint).toBeLessThan(0.1); expect(expression(POSES.dart, 5, 4).wink).toBeGreaterThan(0.8);
     const good = expression(POSES.cue, 5, 4, feeling(true, { foul: null, made: 1 }, null), 1), bad = expression(POSES.cue, 5, 4, feeling(true, { foul: null, made: 0 }, null), 1); expect(good.smile).toBeGreaterThan(0.6); expect(bad.grim).toBeGreaterThan(0.4); expect(expression(POSES.cue, 5, 4, 1, 5.1).smile).toBe(expression(POSES.cue, 5, 4).smile);
