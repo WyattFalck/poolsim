@@ -55,6 +55,7 @@ pixi run build     # type-check, then pack everything into dist/index.html
 - `game/place.ts`, `game/place.glsl`, `game/scenery.ts`: the bar, the arena and the lake: their 3D models, their materials, and drawing them
 - `game/finish.ts`, `game/finish.glsl`, `game/motes.ts`: the film stage, which turns the drawn view into the picture you see: light in the smoke, mirrored floors, smooth
   edges, blur in the distance, glow, and dust, snow and chalk in the air. On a slow computer the game gives these up one by one (`detail` in `game/eye.ts`); the Table tab has a setting for it
+- `game/figure.ts` moves the modelled people, `game/figures.ts` draws them, and `art/pack-people.mjs` makes them from the originals. `game/people.glsl` draws the simpler ones that slower computers and the Fast setting get
 - `game/wear.glsl`: scratches, chipped varnish and the gaps between parts, for everything hard. How bright the room and the tables are is `BRIGHT` in `game/scenery.ts`
 - `game/rooms.ts`: where the furniture stands
 - `game/npc.ts`: what everyone else does: darts, drinks, sitting down, walking round the furniture, and real games on the other tables
@@ -108,3 +109,5 @@ ball is left the other fourteen are racked again. First to 30 (`TARGET` in `game
 ## License
 
 [MIT](LICENSE)
+
+The modelled people are from the [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox), also MIT, copyright (c) 2020 Microsoft: see `game/assets/people/NOTICE.txt`.

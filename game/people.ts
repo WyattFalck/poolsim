@@ -25,6 +25,7 @@ export type Clothes = "tee" | "vest" | "jacket" | "shirt";
 export type Hair = "short" | "long" | "cropped" | "bun" | "curly" | "bald";
 export interface Outfit {
   top: Clothes; shirt: Vec; inner: Vec; legs: Vec; skin: Vec; hair: Vec; style: Hair;
+  body?: string; tint?: Vec;                   // which modelled body they have on a good graphics card, and what its clothes are dyed with
   hat?: boolean; beard?: number; glasses?: boolean; tall?: number; girth?: number; fem?: boolean;
 }
 /** What a person is doing. Places are in metres in the room; feet and hands may be out of reach and are then pulled in. */
@@ -271,9 +272,9 @@ export const HAIR: Vec[] = [[0.014, 0.009, 0.007], [0.075, 0.036, 0.015], [0.30,
 export const JEANS: Vec = [0.024, 0.042, 0.085], BLACK: Vec = [0.013, 0.013, 0.015], TAN: Vec = [0.17, 0.12, 0.07], WHITE: Vec = [0.55, 0.54, 0.51];
 /** The opponent dresses for the place. */
 export const OPPONENT: Record<TableStyle, Outfit> = {
-  blue: { top: "shirt", shirt: [0.085, 0.014, 0.014], inner: BLACK, legs: JEANS, skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.55 },
-  green: { top: "vest", shirt: WHITE, inner: [0.014, 0.014, 0.018], legs: BLACK, skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.25 },
-  ice: { top: "jacket", shirt: [0.30, 0.060, 0.014], inner: [0.03, 0.035, 0.05], legs: [0.02, 0.024, 0.03], skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.55, hat: true, girth: 1.08 },
+  blue: { top: "shirt", shirt: [0.085, 0.014, 0.014], inner: BLACK, legs: JEANS, skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.55, body: "red", tint: [0.75, 0.62, 0.62] },
+  green: { top: "vest", shirt: WHITE, inner: [0.014, 0.014, 0.018], legs: BLACK, skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.25, body: "vest" },
+  ice: { top: "jacket", shirt: [0.30, 0.060, 0.014], inner: [0.03, 0.035, 0.05], legs: [0.02, 0.024, 0.03], skin: SKIN[0], hair: HAIR[0], style: "short", beard: 0.55, hat: true, girth: 1.08, body: "gilet" },
 };
 
 /** Eyes shut for a moment every few seconds, 0 to 1. */

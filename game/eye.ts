@@ -6,6 +6,7 @@ import type { GuideLines, Scene } from "./render";
 import type { Potted } from "./pockets";
 import { TEXELS, fill, type Person } from "./people";
 import { Program } from "./program";
+import { Figures } from "./figures";
 import { Finish, wobble, type Hit } from "./finish";
 import { BRIGHT, Scenery, beams } from "./scenery";
 import type { TableStyle } from "./tables";
@@ -54,6 +55,9 @@ export class EyeView {
   private gl: WebGL2RenderingContext | null = null;
   private main: Program | null = null; private folk: Program | null = null;
   private scenery: Scenery | null = null; private stage: { f: WebGLFramebuffer; color: WebGLTexture; deep: WebGLTexture; w: number; h: number } | null = null; private rows = new Float32Array(TEXELS * 4);
+  private figures: Figures | null = null; private depth: { b: WebGLRenderbuffer; w: number; h: number } | null = null;
+  /** The modelled people are for computers that can show everything; others keep the traced ones, as does anyone whose body is still loading. */
+  get modelled() { return this.detail > 2 && this.scale === 1; }
   private lamps: Partial<Record<TableStyle, number[][]>> = {};
   /** Which table, and so which surroundings. */
   private where: TableStyle = "blue";
@@ -192,11 +196,17 @@ export class EyeView {
     gl.useProgram(f.p); gl.uniform2f(f.u("size"), w, h); gl.uniform2f(f.u("lens"), lens[0], lens[1]); gl.uniform2fv(f.u("shift"), this.cam.shift); gl.uniform1i(f.u("plain"), Number(!!whole));
     for (const [k, v] of Object.entries({ eye, right, up, ahead, cloth, air: place.air, sun: place.sun })) gl.uniform3fv(f.u(k), v);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
+    this.target = null;
+    if (whole && this.modelled) {
+      this.figures ??= new Figures(gl); this.target = whole; const d = this.depth ??= { b: gl.createRenderbuffer(), w: 0, h: 0 }; gl.bindFramebuffer(gl.FRAMEBUFFER, whole); gl.bindRenderbuffer(gl.RENDERBUFFER, d.b);
+      if (d.w !== w || d.h !== h) { d.w = w; d.h = h; gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); } gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d.b); gl.viewport(0, 0, w, h); gl.useProgram(f.p);
+    }
     const away = (p: Person) => Math.hypot(p.pose.x - eye[0], p.pose.y - eye[1]);
-    for (const p of (guest ? [guest, ...others] : [...others]).sort((a, b) => away(b) - away(a))) this.drawPerson(gl, f, p, p === guest, w, h);
+    for (const p of (guest ? [guest, ...others] : [...others]).sort((a, b) => away(b) - away(a))) this.drawPerson(gl, f, p, p === guest, w, h, cloth);
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
   }
-  private drawPerson(gl: WebGL2RenderingContext, f: Program, p: Person, host: boolean, w: number, h: number) {
+  private target: WebGLFramebuffer | null = null;
+  private drawPerson(gl: WebGL2RenderingContext, f: Program, p: Person, host: boolean, w: number, h: number, cloth: readonly number[]) {
     const { eye, ahead, lens } = this.cam; if (dot(ahead, [p.pose.x - eye[0], p.pose.y - eye[1], 0]) < -1.2) return;
     fill(this.rows, 0, p); let x0 = 1, x1 = 0, y0 = 1, y1 = 0;         // the part of the screen they take up
     const seen = (v: ArrayLike<number>, r: number) => { const q = this.project(v[0], v[1], v[2]); if (!q) { x0 = y0 = 0; x1 = y1 = 1; return; } const a = r / Math.max(q.far, 0.1) / lens[0] / 2, b = r / Math.max(q.far, 0.1) / lens[1] / 2; x0 = Math.min(x0, q.x - a); x1 = Math.max(x1, q.x + a); y0 = Math.min(y0, q.y - b); y1 = Math.max(y1, q.y + b); };
@@ -205,11 +215,14 @@ export class EyeView {
     if (p.dart) seen(p.dart, 0.2);
     const l = Math.max(0, Math.floor(x0 * w)), m = Math.min(w, Math.ceil(x1 * w)), t = Math.max(0, Math.floor((1 - y1) * h)), b = Math.min(h, Math.ceil((1 - y0) * h));
     if (m <= l || b <= t) return;
-    gl.activeTexture(gl.TEXTURE5); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, 1, 0, gl.RGBA, gl.FLOAT, this.rows);
     const body = this.rows.subarray(4, 7), off = Math.hypot(body[0] - eye[0], body[1] - eye[1], body[2] - eye[2]);
-    const clear = Math.max(0, Math.min(1, (off - 0.75) / 0.5)); if (!host && !clear) return;
-    gl.uniform1f(f.u("strength"), host ? 0.12 + 0.88 * clear : clear);       // see through them when they stand in your way
-    gl.uniform1i(f.u("host"), Number(host)); { const b = BRIGHT[this.place]; gl.uniform1f(f.u("key"), host ? (b.room + b.table) / 2 : Math.min(1, b.room * 1.15)); } gl.scissor(l, t, m - l, b - t); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const clear = Math.max(0, Math.min(1, (off - 0.75) / 0.5)), lit = BRIGHT[this.place], key = host ? (lit.room + lit.table) / 2 : Math.min(1, lit.room * 1.15), strength = host ? 0.12 + 0.88 * clear : clear; if (!strength) return;
+    if (this.target && this.figures!.has(p.outfit.body)) {
+      const { air, sun } = PLACES[this.place]; this.figures!.draw(p, p.outfit.body, this.cam, { target: this.target, w, h, cloth, air, sun, host, plain: true, strength, key, frame: this.finish_?.turn ?? 0, box: [l, t, m - l, b - t] }); gl.useProgram(f.p); gl.enable(gl.BLEND); return;
+    }
+    gl.activeTexture(gl.TEXTURE5); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, 1, 0, gl.RGBA, gl.FLOAT, this.rows);
+    gl.uniform1f(f.u("strength"), strength);       // see through them when they stand in your way
+    gl.uniform1i(f.u("host"), Number(host)); gl.uniform1f(f.u("key"), key); gl.scissor(l, t, m - l, b - t); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   private upload(gl: WebGL2RenderingContext) {
