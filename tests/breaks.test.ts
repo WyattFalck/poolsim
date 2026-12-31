@@ -30,6 +30,16 @@ describe("the opponent while you keep potting", () => {
     for (let t = 0; t < 60; t += 0.05) { room.update(0.05); b.update(); const p = b.who.pose; if (b.cue) leant++; if (Math.abs(b.who.x + 1.62) < 0.01 && p.hold === "glass") { sat++; sips = Math.max(sips, p.sip ?? 0); expect(Math.cos(Math.atan2(H / 2 - b.who.y, W / 2 - b.who.x) - b.who.dir)).toBeGreaterThan(0.95); } }
     expect(sat).toBeGreaterThan(400); expect(sips).toBeGreaterThan(0.95); expect(leant).toBeGreaterThan(sat);
   }, 30000);
+  it("looks over at the table every 10 to 25 seconds", () => {
+    for (const place of Object.keys(BREAKS) as TableStyle[]) for (const kind of BREAKS[place]) for (let k = 0; k < 4; k++) {
+      const room = new Room(place), ball = { x: 0.4, y: 0.3 }, b = new Break(room, kind, from(4), OPPONENT[place], () => ball), began = room.time; let last = began, was = b.checked;
+      for (let t = 0; t < 120 && !b.done; t += 0.05) {
+        room.update(0.05); b.update(); const p = b.who.pose, since = room.time - b.checked;
+        if (b.checked !== was) { was = b.checked; expect(b.checked - last, kind).toBeGreaterThan(9.9); expect(b.checked - last, kind).toBeLessThan(25.1); last = b.checked; }
+        if (since > 1.8 && since < 2.3 && was > began) expect(Math.cos(Math.atan2(ball.y - p.y, ball.x - p.x) - Math.atan2(p.look[1], p.look[0])), `${kind} ${since}`).toBeGreaterThan(0.9);
+      }
+    }
+  }, 60000);
   it("fidgets when left standing, and stops for a shot", () => {
     const o = new Opponent(), base = o.update(0.05, 0, null, false, o.where, { x: 1, y: 0.5 }); let moved = 0, open = 0;
     for (const what of FIDGETS) for (const much of [0.3, 1]) { const p = fidget(base, what, much, 3); sound(p); open = Math.max(open, expression(p, 3, 4).open); }

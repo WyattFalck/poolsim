@@ -4,7 +4,7 @@
  */
 import { MID, Npc, type Room, type Task } from "./npc";
 import { PHYS } from "./physics";
-import { ASIDE, FLOOR, nearestOnWalkway, perch, stand, walkway, type Outfit, type Pose, type Vec } from "./people";
+import { ASIDE, FLOOR, nearestOnWalkway, perch, stand, walkway, gaze, type Outfit, type Pose, type Vec } from "./people";
 import { ORDER_SEATS as BAR_SEATS, SIDE_TABLES, type Spot } from "./rooms";
 import type { TableStyle } from "./tables";
 
@@ -12,7 +12,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), gap = (a: Spot
 /** What there is to do in each place, the first thing first. */
 export const BREAKS: Record<TableStyle, string[]> = { blue: ["stool", "darts", "game", "chat"], green: ["chair", "crowd"], ice: ["bench", "view"] };
 const BENCHES: Spot[] = [0.7, 2.4, 3.9, 5.5].map((a) => ({ x: MID.x + 6.4 * Math.cos(a), y: MID.y + 6.4 * Math.sin(a) }));
-const SEED = 4;
+const SEED = 4, LEISURE = ["order", "perch", "watch", "chat"], between = (a: number, b: number) => a + (b - a) * Math.random();
 
 export class Break {
   readonly who: Npc;
@@ -20,7 +20,12 @@ export class Break {
   cue: [Vec, Vec] | null = null;
   /** Whether they are wanted at the table, and whether they are there again. */
   wanted = false; done = false;
-  constructor(readonly room: Room, readonly kind: string, from: { x: number; y: number; dir: number; pose: Pose }, outfit: Outfit) {
+  /** When they last looked over to see how the table stands. */
+  checked: number;
+  private next: number; private much = 0;
+  /** ball: what they look at when they check on the table. */
+  constructor(readonly room: Room, readonly kind: string, from: { x: number; y: number; dir: number; pose: Pose }, outfit: Outfit, private ball: () => Spot = () => MID) {
+    this.checked = room.time - 9; this.next = room.time + between(10, 16);
     const n = this.who = new Npc(room, from.x, from.y, outfit, SEED, () => this.run()); n.dir = from.dir; n.pose = from.pose; n.doing = kind;
   }
   update() { if (!this.done) this.who.update(); }
@@ -39,7 +44,18 @@ export class Break {
   /** Take up a pose, turning to face that way, for so long or until called. */
   private *keep(key: string, seconds: number, dir: number, pose: () => Pose, took = 0.5, always = false, until?: () => boolean): Task {
     const n = this.who, r = this.room;
-    for (const end = r.time + seconds; r.time < end && (always || !this.wanted) && !until?.(); ) { n.turn(dir, 6); n.be(key, pose(), took); yield; }
+    const looking = () => LEISURE.includes(key) && r.time - this.checked < 3;      // a look is always finished
+    for (const end = r.time + seconds; (r.time < end || looking()) && (always || !this.wanted) && !until?.(); ) { 
+      let to = dir, p = pose();
+      if (LEISURE.includes(key)) {                             // every 10 to 25 seconds they look over at the table, turning round if they must
+        const sipping = (r.time + SEED * 3.7) % 11, free = p.hold !== "glass" || sipping > 3.7 && sipping < 8;       // see stand(): not just before a sip
+        if (r.time > this.next && free) { this.checked = r.time; this.next = r.time + between(10, 17); }
+        const b = this.ball(), over = r.time - this.checked < 2.8, way = toward(n, b); this.much = Math.max(0, Math.min(1, this.much + (over ? r.dt : -r.dt) / 0.5));
+        if (over && Math.abs(wrap(way - dir)) > 0.9) to = way; const k = this.much * this.much * (3 - 2 * this.much) * (1 - (p.sip ?? 0));
+        p = gaze({ ...p, bend: p.bend + (key === "perch" ? 0.16 : 0.05) * k }, [b.x, b.y, 0.03], k);
+      }
+      n.turn(to, 6); n.be(key, p, took); yield;
+    }
   }
   private stood(hold: Pose["hold"], talk = false) { const n = this.who; return stand(n.x, n.y, n.dir, this.room.time, SEED, { hold, talk }); }
 
@@ -52,7 +68,7 @@ export class Break {
     const lean = (hold: Pose["hold"]) => { const p = this.stood(hold); p.cue = leaning; p.hands[1] = leaning[1].map((v, k) => v + (leaning[0][k] - v) * 0.70) as Vec; p.bend = 0.22; p.look = [-0.85, 0, -0.5]; return p; };
     const reach = (hold: Pose["hold"]) => { const p = this.stood(hold); p.hands[1] = [-1.93, y + 0.16, 0.42]; p.bend = 0.20; p.sip = 0; p.look = [-0.9, 0.05, -0.42]; return p; };
     yield* this.keep("lean", 1.0, Math.PI, () => lean("cue"), 0.7, true); this.cue = leaning;
-    n.glass = 0; r.orders.push({ who: n, y: seat.y }); yield* this.keep("order", 25, Math.PI, () => this.stood("none", true), 0.5, false, () => n.glass > 0); r.orders = r.orders.filter((o) => o.who !== n);
+    n.glass = 0; r.orders.push({ who: n, y: seat.y }); yield* this.keep("order", 25, Math.PI, () => this.stood("none", true), 0.5, false, () => n.glass > 0 && r.time - this.checked > 3); r.orders = r.orders.filter((o) => o.who !== n);
     if (n.glass > 0) {
       yield* this.keep("take", 0.55, Math.PI, () => reach("none"), 0.45, true); yield* this.keep("lift", 0.4, Math.PI, () => reach("glass"), 0.3, true);
       yield* this.go(front, "glass"); const face = toward(seat, MID);

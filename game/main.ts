@@ -124,7 +124,7 @@ const theirShot = () => computer() && ['think', 'strike', 'run'].includes(game.p
 const opponent = new Opponent();
 let mood = 0, moodAt = -9;                                    // how they feel about the last shot
 let waited = false;                                           // whether they have picked a place to watch this turn from
-let away: Break | null = null, outings = 0;                   // what they are doing while you keep potting, and how often this game
+let away: Break | null = null, outings = 0, inRow = 0;        // what they are doing while you keep potting, how often this game, and the balls you have potted in a row
 let decided: Shot | null = null;                              // their next shot, kept until they are back at the table
 let mark: Ball | null = null;                                 // the ball they are playing at
 let theirs: Shot3 | null = null, theirPose: Pose | null = null;
@@ -152,10 +152,10 @@ function moveOpponent(dt: number, pull: number) {
   if (theirs && mark) theirs.target = [mark.x, mark.y, PHYS.R];
   const pose = opponent.update(dt, clock, theirs, down, wait, lead); theirPose = react(pose, mood * (1 - opponent.eyeing), clock - moodAt);
 }
-/** You go on: they find something to do meanwhile, a seat and a drink first. */
+/** Two balls in a row: they find something to do meanwhile, a seat and a drink first. */
 function takeBreak() {
-  if (away || !theirPose) return; const all = BREAKS[look.table], n = outings++, kind = all[n % all.length], here = room();
-  away = new Break(here, kind, { x: opponent.x, y: opponent.y, dir: opponent.dir, pose: theirPose }, OPPONENT[look.table]); here.guest = away.who;
+  if (away || !theirPose) return; inRow = 0; const all = BREAKS[look.table], n = outings++, kind = all[n % all.length], here = room();
+  away = new Break(here, kind, { x: opponent.x, y: opponent.y, dir: opponent.dir, pose: theirPose }, OPPONENT[look.table], () => (cueBall().on ? cueBall() : { x: W / 2, y: H / 2 })); here.guest = away.who;
 }
 function endBreak() { if (!away) return; away.cancel(); away.room.guest = null; away = null; }
 /** The cue on the table is theirs once they are down on the shot; until then they carry it. */
@@ -166,7 +166,7 @@ function start(mode: Mode, level = game.level, which: Kind = look.game) {
   game.mode = mode; game.level = level; started = true; gameSeconds = 0; stats.run = 0;
   game.names = mode === 'two' ? ['Player 1', 'Player 2'] : ['You', 'Computer'];
   game.state = newState(0, which); useBalls(); $('menu').hidden = $('over').hidden = true;
-  endBreak(); outings = 0; decided = null; newRack(); theirs = null; mood = 0; waited = false; opponent.place(Opponent.waiting({ x: -0.4, y: H / 2, aim: 0 }, 0, true)); beginTurn(); view.eye.on = false;
+  endBreak(); outings = inRow = 0; decided = null; newRack(); theirs = null; mood = 0; waited = false; opponent.place(Opponent.waiting({ x: -0.4, y: H / 2, aim: 0 }, 0, true)); beginTurn(); view.eye.on = false;
   toast(mode === 'practice' ? 'Practice table' : 'Break',
     which !== 'eight' && mode !== 'practice' ? HOW[which] : callRules()?.bankEight ? 'After this, call every pocket, and bank the 8 ball to win' : callRules() ? 'After this, call a pocket for every shot'
       : HOW.eight);
@@ -266,7 +266,8 @@ function settle() {
     return;
   }
   game.hand = tidy(game.world, r);
-  if (game.mode === 'computer' && was.turn === 0 && r.state.turn === 0) takeBreak();
+  inRow = was.turn === 0 && r.state.turn === 0 ? inRow + Math.max(1, r.made) : 0;
+  if (game.mode === 'computer' && inRow >= 2) takeBreak();
   if (r.rerack) newRack();
   const stuck = !r.rerack && bankNow() && game.world.inJaws(8);     // nobody could ever bank it from there
   if (stuck) game.world.spot(8);
